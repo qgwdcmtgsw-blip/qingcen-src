@@ -1,0 +1,105 @@
+name: ios-build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '.github/**'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        # 同时排队 4 种 macOS 镜像，哪个先抢到机器就用哪个构建
+        runner: [macos-26, macos-26-intel, macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Regenerate project file
+        run: python3 tools/gen_pbxproj.py
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project KugouIOS.xcodeproj \
+            -target KugouIOS \
+            -sdk iphoneos \
+            -configuration Release \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log
+
+      - name: Package unsigned ipa
+        run: |
+          mkdir -p out/Payload
+          cp -R build/Release-iphoneos/KugouIOS.app out/Payload/
+          cd out
+          zip -qry KugouIOS-unsigned.ipa Payload
+          ls -lh KugouIOS-unsigned.ipa
+          shasum -a 256 KugouIOS-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KugouIOS-unsigned-ipa-${{ matrix.runner }}
+          path: out/KugouIOS-unsigned.ipa
+          retention-days: 14
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ matrix.runner }}
+          path: build.log
+          retention-days: 7
+
+      - name: Publish build log on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f build.log ]; then
+            TAG=build-log
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "构建日志" --notes "最近一次失败构建的 xcodebuild 日志"
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" build.log --clobber
+          fi
+
+  publish:
+    needs: build
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          pattern: KugouIOS-unsigned-ipa-*
+
+      - name: Publish ipa to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          IPA=$(find artifacts -name '*.ipa' | head -n 1)
+          if [ -z "$IPA" ]; then echo "没有构建产物"; exit 1; fi
+          ls -lh "$IPA"
+          sha256sum "$IPA"
+          TAG=iOS-latest
+          NOTE="自动构建的未签名 IPA（$(date -u +%Y-%m-%dT%H:%MZ)，run #${GITHUB_RUN_NUMBER}）"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "青岑音乐 · 最新未签名 IPA" --notes "$NOTE"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "$IPA" --clobber
