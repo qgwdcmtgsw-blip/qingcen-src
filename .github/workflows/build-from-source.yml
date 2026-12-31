@@ -23,9 +23,9 @@ jobs:
 
       - name: Fetch source archive
         run: |
-          curl -fsSL https://dl.cunc.top/ipa/src-0.12.2.tar.gz -o "$RUNNER_TEMP/src.tgz"
+          curl -fsSL https://codeload.github.com/qgwdcmtgsw-blip/qingcen-src/tar.gz/refs/heads/main -o "$RUNNER_TEMP/src.tgz"
           mkdir -p "$RUNNER_TEMP/src"
-          tar -xzf "$RUNNER_TEMP/src.tgz" -C "$RUNNER_TEMP/src"
+          tar -xzf "$RUNNER_TEMP/src.tgz" --strip-components=1 -C "$RUNNER_TEMP/src"
           rsync -a --delete --exclude .git --exclude .github "$RUNNER_TEMP/src"/ ./
 
       - name: Toolchain
@@ -72,6 +72,17 @@ jobs:
           name: build-log-${{ matrix.runner }}
           path: build.log
           retention-days: 7
+
+      - name: Publish build log on failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -f build.log ]; then
+            TAG=build-log
+            gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "构建日志" --notes "最近一次失败构建的 xcodebuild 日志"
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" build.log --clobber
+          fi
 
   publish:
     needs: build

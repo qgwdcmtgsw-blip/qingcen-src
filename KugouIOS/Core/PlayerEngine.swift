@@ -337,6 +337,13 @@ final class Player: ObservableObject {
             Api.shared.lyric(hash: song.hash, mixSongId: song.mixSongId, albumAudioId: song.albumAudioId, name: song.name, singer: song.singer, duration: song.duration) { [weak self] text, isKrc in
                 guard let self = self, self.current?.hash == song.hash else { return }
                 self.lyric = isKrc ? parseKrc(text) : parseLrc(text)
+                if !text.isEmpty {
+                    let content = isKrc ? "#krc\n" + text : text
+                    let path = DL.lyricPath(hash: song.hash)
+                    DispatchQueue.global(qos: .utility).async {
+                        try? content.write(toFile: path, atomically: true, encoding: .utf8)
+                    }
+                }
                 self.pushNow(force: true)
             }
         }
@@ -378,6 +385,16 @@ final class Player: ObservableObject {
             self.playing = true
             self.startTimer()
             self.pushNow(force: true)
+            // 边听边把整首无损落到 Caches/AudioCache，下次直接本地起播，seek 也更准。
+            // 延迟 6 秒、低优先级下载，先让当前流缓冲稳定，避免和正在播放的音频抢带宽。
+            if self.losslessMode {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                    guard let self = self,
+                          self.current?.hash == song.hash,
+                          self.playing else { return }
+                    DL.shared.cacheStream(url: s, hash: song.hash) { _ in }
+                }
+            }
         }
     }
 

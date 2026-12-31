@@ -75,6 +75,7 @@ final class DL: ObservableObject {
                 DispatchQueue.main.async { done(nil) }
             }
         }
+        t.priority = 0.2
         t.resume()
     }
 

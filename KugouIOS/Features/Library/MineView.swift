@@ -31,17 +31,16 @@ struct MineView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    themeCard
                     if store.loggedIn {
                         hero
                         statsCard
                     } else {
                         loginBanner
                     }
-                    chipRows
+                    sectionTitle("我的内容")
+                    quickGrid
                     recentBlock
                     if store.loggedIn { mineBlock }
-                    apiEntryCard
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
@@ -55,36 +54,6 @@ struct MineView: View {
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
-    }
-
-    // MARK: 外观主题（对齐飞牛：主题卡放在最上面）
-
-    /// 开发者入口：254 个上游接口都能在 App 里逐个调用
-    private var apiEntryCard: some View {
-        NavigationLink(destination: ApiConsoleView()) {
-            HStack(spacing: 12) {
-                Image(systemName: "terminal.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(T.accent)
-                    .frame(width: 36, height: 36)
-                    .background(T.accentSoft, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("API 控制台")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(T.text)
-                    Text("\(ApiCatalog.count) 个上游接口，可逐个调用")
-                        .font(.system(size: 11))
-                        .foregroundColor(T.sub)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(T.sub)
-            }
-            .padding(14)
-            .kCard(14)
-        }
-        .buttonStyle(.plain)
     }
 
     /// 听歌等级 / 会员状态：等级点券来自 /user/grade/info，会员来自 /user/vip/detail
@@ -155,30 +124,6 @@ struct MineView: View {
         return parts.joined(separator: " · ")
     }
 
-    private var themeCard: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            HStack(spacing: 6) {
-                Image(systemName: "circle.lefthalf.filled")
-                    .font(.system(size: 12))
-                    .foregroundColor(T.accent)
-                Text("外观主题").font(.system(size: 13, weight: .semibold)).foregroundColor(T.text)
-            }
-            KSegmented(labels: ["跟随系统", "浅色", "深色"],
-                       tags: ["auto", "light", "dark"],
-                       selection: Binding(
-                        get: { store.theme },
-                        set: { store.theme = $0 }
-                       ))
-            Text("白天用浅色更通透，夜间用深色更护眼；选「跟随系统」会随手机外观自动切换。")
-                .font(.system(size: 10))
-                .foregroundColor(T.sub)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .kCard(14)
-    }
-
     private var hero: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
@@ -240,62 +185,98 @@ struct MineView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: 两行快捷 chips（对齐飞牛的按钮排布）
+    // MARK: 快捷入口
 
-    private var chipRows: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                NavigationLink(destination: DownloadsView()) {
-                    mineChip("music.note", store.downloads.isEmpty ? "本地歌曲" : "本地歌曲 \(store.downloads.count)")
-                }
-                .buttonStyle(.plain)
-                NavigationLink(destination: RecentView()) {
-                    mineChip("clock.arrow.circlepath", "播放历史")
-                }
-                .buttonStyle(.plain)
-                NavigationLink(destination: FavoritesView()) {
-                    mineChip("heart", "我的收藏 \(store.favHashes.count)")
-                }
-                .buttonStyle(.plain)
+    private let cols2 = [GridItem(.flexible(), spacing: 10),
+                         GridItem(.flexible(), spacing: 10)]
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 17, weight: .bold))
+            .foregroundColor(T.text)
+            .padding(.top, 2)
+    }
+
+    private var quickGrid: some View {
+        LazyVGrid(columns: cols2, spacing: 10) {
+            NavigationLink(destination: DownloadsView()) {
+                shortcut("arrow.down.circle.fill", "本地歌曲",
+                         store.downloads.isEmpty ? "离线播放" : "\(store.downloads.count) 首",
+                         Color(hex: 0x2FAE8F))
             }
-            HStack(spacing: 8) {
-                Button { onTab(1) } label: {
-                    mineChip("chart.bar", "排行榜")
-                }
-                .buttonStyle(.plain)
-                NavigationLink(destination: AllPlaylistsView()) {
-                    mineChip("square.grid.2x2", "歌单广场")
-                }
-                .buttonStyle(.plain)
-                NavigationLink(destination: SettingsView()) {
-                    mineChip("gearshape", "设置")
-                }
-                .buttonStyle(.plain)
+            .buttonStyle(.plain)
+
+            NavigationLink(destination: FavoritesView()) {
+                shortcut("heart.fill", "我的收藏",
+                         store.favHashes.isEmpty ? "还没有收藏" : "\(store.favHashes.count) 首",
+                         Color(hex: 0xE05B67))
             }
+            .buttonStyle(.plain)
+
+            NavigationLink(destination: RecentView()) {
+                shortcut("clock.arrow.circlepath", "播放历史",
+                         store.recent.isEmpty ? "还没有记录" : "\(store.recent.count) 首",
+                         Color(hex: 0xE39A43))
+            }
+            .buttonStyle(.plain)
+
+            NavigationLink(destination: AllPlaylistsView()) {
+                shortcut("square.grid.2x2.fill", "歌单广场",
+                         "按分类找歌单", T.accent)
+            }
+            .buttonStyle(.plain)
+
+            Button { onTab(1) } label: {
+                shortcut("chart.bar.fill", "排行榜",
+                         "看看现在在流行什么", Color(hex: 0x6D7AE8))
+            }
+            .buttonStyle(.plain)
+
             if store.loggedIn {
-                HStack(spacing: 8) {
-                    NavigationLink(destination: ListeningRankView()) {
-                        mineChip("chart.line.uptrend.xyaxis", "听歌排行")
-                    }
-                    .buttonStyle(.plain)
-                    NavigationLink(destination: CloudView()) {
-                        mineChip("cloud", "云盘")
-                    }
-                    .buttonStyle(.plain)
+                NavigationLink(destination: CloudView()) {
+                    shortcut("cloud.fill", "云盘", "上传与收藏的音乐", Color(hex: 0x4C9BEA))
                 }
+                .buttonStyle(.plain)
+            } else {
+                NavigationLink(destination: DailyView()) {
+                    shortcut("calendar", "每日推荐", "登录后按口味更新", T.violet)
+                }
+                .buttonStyle(.plain)
             }
         }
     }
 
-    private func mineChip(_ icon: String, _ title: String) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon).font(.system(size: 11, weight: .semibold))
-            Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
+    private func shortcut(_ icon: String, _ title: String,
+                          _ sub: String, _ tint: Color) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundColor(tint)
+                .frame(width: 34, height: 34)
+                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(T.text)
+                    .lineLimit(1)
+                Text(sub)
+                    .font(.system(size: 10))
+                    .foregroundColor(T.sub)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(T.sub.opacity(0.7))
         }
-        .foregroundColor(T.dim)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .background(T.card, in: Capsule())
+        .padding(.horizontal, 11)
+        .frame(height: 60)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(T.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(T.line, lineWidth: 1)
+        )
     }
 
     /// 线上歌单 + 本机收藏的歌单（按 id 去重）
@@ -313,7 +294,7 @@ struct MineView: View {
     private var mineBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("我的歌单").font(.system(size: 15, weight: .bold)).foregroundColor(T.text)
+                sectionTitle("我的歌单")
                 Spacer()
                 if !store.loggedIn {
                     Button("登录查看") { onLogin() }
@@ -340,7 +321,7 @@ struct MineView: View {
     private var recentBlock: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("最近听过").font(.system(size: 15, weight: .bold)).foregroundColor(T.text)
+                sectionTitle("最近听过")
                 Spacer()
                 if !store.recent.isEmpty {
                     NavigationLink(destination: RecentView()) {
@@ -361,7 +342,7 @@ struct MineView: View {
                 Hint(text: "放过歌之后这里会有记录")
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
+                    LazyHStack(spacing: 12) {
                         let list = Array(store.recent.prefix(10))
                         ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
                             Button { Player.shared.play(list, at: i, from: "最近听过") } label: {
@@ -471,55 +452,21 @@ struct SettingsView: View {
     @EnvironmentObject var store: Store
     @State private var quality = "auto"
     @State private var theme = "auto"
+    @State private var cache: CacheStats?
+    @State private var scanning = true
+    @State private var clearing: CacheKind?
+    @State private var clearingAll = false
+    @State private var confirmAll = false
+    @State private var confirmKind: CacheKind?
 
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 8) {
-                    sectionLabel("外观")
-                    KSegmented(labels: ["跟随系统", "浅色", "深色"],
-                               tags: ["auto", "light", "dark"],
-                               selection: $theme)
-                        .onChange(of: theme) { v in store.theme = v }
-                }
-                .padding(14)
-                .kCard(14)
-
-                VStack(alignment: .leading, spacing: 8) {
-                    sectionLabel("音质")
-                    KSegmented(labels: ["自动", "128K", "320K", "无损"],
-                               tags: ["auto", "128", "320", "flac"],
-                               selection: $quality)
-                        .onChange(of: quality) { v in
-                            store.quality = v
-                            Player.shared.reloadCurrent(keepPosition: true)
-                        }
-                }
-                .padding(14)
-                .kCard(14)
-
-                if store.loggedIn {
-                    Button {
-                        store.logout()
-                    } label: {
-                        Text("退出登录").font(.system(size: 14)).foregroundColor(.red)
-                            .frame(maxWidth: .infinity).padding(.vertical, 14)
-                            .background(T.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                NavigationLink(destination: AboutView()) {
-                    HStack {
-                        Text("关于").font(.system(size: 14)).foregroundColor(T.text)
-                        Spacer()
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .semibold)).foregroundColor(T.sub)
-                    }
-                    .padding(14)
-                    .kCard(14)
-                }
-                .buttonStyle(.plain)
+                playbackCard
+                appearanceCard
+                storageCard
+                if store.loggedIn { logoutCard }
+                aboutLink
             }
             .padding(16)
             .padding(.bottom, 156)
@@ -527,8 +474,255 @@ struct SettingsView: View {
         .background(T.bg.ignoresSafeArea())
         .kNav("设置")
         .onAppear {
+            // 关键：先对齐本地状态，再挂载 onChange，避免打开设置时误触发 reloadCurrent
             quality = store.quality
             theme = store.theme
+            reloadCache()
+        }
+        .confirmationDialog("清理全部缓存？", isPresented: $confirmAll, titleVisibility: .visible) {
+            Button("清理全部", role: .destructive) { clearAll() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("歌词、边听边缓存的歌曲、封面和接口数据都会清掉；已下载的歌曲不会删除。")
+        }
+        .confirmationDialog(confirmKind.map { "清理\($0.title)？" } ?? "清理缓存？",
+                            isPresented: Binding(
+                                get: { confirmKind != nil },
+                                set: { if !$0 { confirmKind = nil } }
+                            ),
+                            titleVisibility: .visible) {
+            if let kind = confirmKind {
+                Button("清理\(kind.title)", role: .destructive) { clear(kind) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text(confirmKind?.note ?? "")
+        }
+    }
+
+    private var playbackCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionLabel("播放")
+            KSegmented(labels: ["自动", "128K", "320K", "无损"],
+                       tags: ["auto", "128", "320", "flac"],
+                       selection: $quality)
+                .onChange(of: quality) { v in
+                    // onAppear 对齐状态时也会触发 onChange；相同值不能重新加载当前歌曲
+                    guard v != store.quality else { return }
+                    store.quality = v
+                    Player.shared.reloadCurrent(keepPosition: true)
+                }
+            Text("切换音质会重新加载当前歌曲，这是正常的一次缓冲；进入设置页本身不会再触发重载。")
+                .font(.system(size: 10))
+                .foregroundColor(T.sub)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .kCard(14)
+    }
+
+    private var appearanceCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionLabel("外观")
+            KSegmented(labels: ["跟随系统", "浅色", "深色"],
+                       tags: ["auto", "light", "dark"],
+                       selection: $theme)
+                .onChange(of: theme) { v in
+                    guard v != store.theme else { return }
+                    store.theme = v
+                }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .kCard(14)
+    }
+
+    private var storageCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                sectionLabel("存储与缓存")
+                Spacer(minLength: 0)
+                if scanning {
+                    ProgressView().scaleEffect(0.72)
+                } else {
+                    Text(sizeText(cache?.totalBytes ?? 0))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(T.dim)
+                }
+            }
+
+            if let cache = cache {
+                VStack(spacing: 0) {
+                    cacheRow(.lyrics, bytes: cache.lyricBytes, count: cache.lyricCount)
+                    cacheDivider
+                    cacheRow(.songs, bytes: cache.songBytes, count: cache.songCount)
+                    cacheDivider
+                    cacheRow(.covers, bytes: cache.coverBytes, count: cache.coverCount)
+                    cacheDivider
+                    cacheRow(.api, bytes: cache.apiBytes, count: cache.apiCount)
+                }
+            } else {
+                Hint(text: "正在统计缓存…")
+            }
+
+            Button { confirmAll = true } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "trash")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(clearingAll ? "清理中…" : "清理全部缓存")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundColor(.red)
+                .frame(maxWidth: .infinity)
+                .frame(height: 40)
+                .background(Color.red.opacity(0.07), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .disabled(clearing != nil || clearingAll || scanning)
+            .opacity(clearing != nil || clearingAll || scanning ? 0.5 : 1)
+
+            Text("歌词 / 歌曲 / 封面 / 接口数据可以单独清理；歌曲缓存只清边听边缓存，不影响已下载歌曲。")
+                .font(.system(size: 10))
+                .foregroundColor(T.sub)
+                .lineSpacing(2)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .kCard(16)
+    }
+
+    private var cacheDivider: some View {
+        Rectangle()
+            .fill(T.line)
+            .frame(height: 0.5)
+            .padding(.leading, 42)
+    }
+
+    private func cacheRow(_ kind: CacheKind, bytes: Int64, count: Int) -> some View {
+        HStack(spacing: 11) {
+            Image(systemName: cacheIcon(kind))
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(T.accent)
+                .frame(width: 32, height: 32)
+                .background(T.accentSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(kind.title)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundColor(T.text)
+                Text(kind.note)
+                    .font(.system(size: 10))
+                    .foregroundColor(T.sub)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(sizeText(bytes))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(T.dim)
+                Text(countText(kind, count))
+                    .font(.system(size: 9.5))
+                    .foregroundColor(T.sub)
+            }
+            Button { confirmKind = kind } label: {
+                Image(systemName: clearing == kind ? "hourglass" : "trash")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.red.opacity(0.82))
+                    .frame(width: 30, height: 30)
+                    .background(Color.red.opacity(0.06), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .disabled(clearing != nil || clearingAll)
+        }
+        .padding(.vertical, 9)
+    }
+
+    private func cacheIcon(_ kind: CacheKind) -> String {
+        switch kind {
+        case .lyrics: return "text.quote"
+        case .songs: return "waveform"
+        case .covers: return "photo"
+        case .api: return "cylinder.split.1x2"
+        }
+    }
+
+    private func countText(_ kind: CacheKind, _ n: Int) -> String {
+        switch kind {
+        case .lyrics: return "\(n) 个"
+        case .songs: return "\(n) 首"
+        case .covers: return "\(n) 张"
+        case .api: return "\(n) 项"
+        }
+    }
+
+    private func sizeText(_ bytes: Int64) -> String {
+        if bytes <= 0 { return "0 KB" }
+        let f = ByteCountFormatter()
+        f.countStyle = .file
+        f.allowedUnits = [.useKB, .useMB, .useGB]
+        return f.string(fromByteCount: bytes)
+    }
+
+    private var logoutCard: some View {
+        Button {
+            store.logout()
+        } label: {
+            Text("退出登录")
+                .font(.system(size: 14))
+                .foregroundColor(.red)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(T.card, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var aboutLink: some View {
+        NavigationLink(destination: AboutView()) {
+            HStack {
+                Text("关于青岑音乐")
+                    .font(.system(size: 14))
+                    .foregroundColor(T.text)
+                Spacer()
+                Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—")
+                    .font(.system(size: 12))
+                    .foregroundColor(T.sub)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(T.sub)
+            }
+            .padding(14)
+            .kCard(14)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func reloadCache() {
+        scanning = true
+        CacheManager.shared.scan { s in
+            cache = s
+            scanning = false
+        }
+    }
+
+    private func clear(_ kind: CacheKind) {
+        guard clearing == nil, !clearingAll else { return }
+        clearing = kind
+        confirmKind = nil
+        CacheManager.shared.clear(kind) { s in
+            cache = s
+            clearing = nil
+        }
+    }
+
+    private func clearAll() {
+        guard clearing == nil, !clearingAll else { return }
+        clearingAll = true
+        confirmAll = false
+        CacheManager.shared.clearAll { s in
+            cache = s
+            clearingAll = false
         }
     }
 
@@ -541,19 +735,116 @@ struct SettingsView: View {
 }
 
 struct AboutView: View {
+    @State private var versionTaps = 0
+    @State private var showApi = false
+    @State private var lastTap = Date.distantPast
+
+    private var version: String {
+        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—"
+        let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"
+        return "\(v) (\(b))"
+    }
+
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("青岑音乐").font(.system(size: 20, weight: .bold)).foregroundColor(T.text)
-                Text("自用的第三方音乐客户端，接口走自建 KuGouMusicApi。登录态、收藏只存本机。")
-                    .font(.system(size: 12)).foregroundColor(T.dim)
-                Text("版本 \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "—") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "—"))")
-                    .font(.system(size: 12)).foregroundColor(T.sub)
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 14) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 17, style: .continuous)
+                            .fill(T.brandGradient)
+                        Image(systemName: "music.note")
+                            .font(.system(size: 25, weight: .bold))
+                            .foregroundColor(.white)
+                    }
+                    .frame(width: 62, height: 62)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("青岑音乐")
+                            .font(.system(size: 21, weight: .heavy))
+                            .foregroundColor(T.text)
+                        Text("SwiftUI 自用音乐客户端")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(T.dim)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("说明")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(T.text)
+                    Text("接口走自建 KuGouMusicApi，登录态、收藏和播放记录只保存在本机。这个版本没有做公开分发，只用于个人自签安装。")
+                        .font(.system(size: 12))
+                        .foregroundColor(T.dim)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .kCard(14)
+
+                Button { tapVersion() } label: {
+                    HStack {
+                        Text("版本")
+                            .font(.system(size: 13))
+                            .foregroundColor(T.dim)
+                        Spacer()
+                        Text(version)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundColor(T.sub)
+                    }
+                    .padding(14)
+                    .contentShape(Rectangle())
+                    .kCard(14)
+                }
+                .buttonStyle(.plain)
+
+                if showApi {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("开发者")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(T.dim)
+                        NavigationLink(destination: ApiConsoleView()) {
+                            HStack(spacing: 11) {
+                                Image(systemName: "terminal.fill")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundColor(T.accent)
+                                    .frame(width: 32, height: 32)
+                                    .background(T.accentSoft, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("API 控制台")
+                                        .font(.system(size: 13.5, weight: .medium))
+                                        .foregroundColor(T.text)
+                                    Text("\(ApiCatalog.count) 个上游接口，可逐个调用")
+                                        .font(.system(size: 10))
+                                        .foregroundColor(T.sub)
+                                }
+                                Spacer(minLength: 0)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(T.sub)
+                            }
+                            .padding(12)
+                            .kCard(14)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(16)
         }
         .background(T.bg.ignoresSafeArea())
         .kNav("关于")
+    }
+
+    /// 连续点 8 次版本号才显示 API 控制台，避免平时误触
+    private func tapVersion() {
+        let now = Date()
+        if now.timeIntervalSince(lastTap) > 2 { versionTaps = 0 }
+        lastTap = now
+        versionTaps += 1
+        if versionTaps >= 8 {
+            versionTaps = 0
+            withAnimation(.easeOut(duration: 0.2)) { showApi = true }
+        }
     }
 }
