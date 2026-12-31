@@ -97,6 +97,12 @@ final class LyricStyle: ObservableObject {
     @Published var colorIndex: Int { didSet { d.set(colorIndex, forKey: "lyricColorIndex") } }
     /// 0 左 1 中 2 右
     @Published var alignIndex: Int { didSet { d.set(alignIndex, forKey: "lyricAlignIndex") } }
+    /// 字体：system 或 PostScript 名（内置字体 / 用户导入字体）
+    @Published var fontID: String { didSet { d.set(fontID, forKey: "lyricFontID") } }
+    /// 歌词空白段显示间奏提示
+    @Published var showInterludes: Bool { didSet { d.set(showInterludes, forKey: "lyricShowInterludes") } }
+    /// 拖动歌词时在左侧显示每行时间标尺
+    @Published var showTimeRuler: Bool { didSet { d.set(showTimeRuler, forKey: "lyricShowTimeRuler") } }
 
     private var d: UserDefaults { .standard }
 
@@ -121,6 +127,25 @@ final class LyricStyle: ObservableObject {
         }
     }
 
+    /// 选中的歌词字体；字体被卸载/文件损坏时回退系统字体
+    func uiFont(size: CGFloat, weight: UIFont.Weight = .regular) -> UIFont {
+        guard fontID != "system", !fontID.isEmpty,
+              let base = UIFont(name: fontID, size: size) else {
+            return .systemFont(ofSize: size, weight: weight)
+        }
+        if weight.rawValue >= UIFont.Weight.semibold.rawValue {
+            let traits = base.fontDescriptor.symbolicTraits.union(.traitBold)
+            if let desc = base.fontDescriptor.withSymbolicTraits(traits) {
+                return UIFont(descriptor: desc, size: size)
+            }
+        }
+        return base
+    }
+
+    func swiftFont(size: CGFloat, weight: UIFont.Weight = .regular) -> Font {
+        Font(uiFont(size: size, weight: weight))
+    }
+
     private init() {
         let u = UserDefaults.standard
         // v2：整页换成苹果音乐观感，旧版的字号/对齐/逐字偏好一次性覆盖掉
@@ -141,6 +166,9 @@ final class LyricStyle: ObservableObject {
             u.set(0, forKey: "lyricColorIndex")
             u.set(0, forKey: "lyricAlignIndex")
         }
+        fontID = u.string(forKey: "lyricFontID") ?? "system"
+        showInterludes = u.object(forKey: "lyricShowInterludes") as? Bool ?? true
+        showTimeRuler = u.object(forKey: "lyricShowTimeRuler") as? Bool ?? true
     }
 }
 

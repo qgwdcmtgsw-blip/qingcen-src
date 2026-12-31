@@ -2,6 +2,7 @@ import AVFoundation
 import MediaPlayer
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 import NukeUI
 import SwiftUIIntrospect
 
@@ -160,10 +161,16 @@ private struct LyricScrollUIKit: UIViewRepresentable {
 
         var rowViews: [UIView] = []
         var labels: [UILabel] = []
+        var timeLabels: [UILabel] = []
+        var interludeViews: [UILabel] = []
         var rowHeights: [CGFloat] = []
         var rowOffsets: [CGFloat] = []
         /// 上一次排版时的宽度，用来识别首帧与旋转
         var lastWidth: CGFloat = 0
+        /// 当前内容总高度（含间奏行占用的额外间距）
+        var contentH: CGFloat = 0
+        /// 拖动歌词期间是否展示左侧时间标尺
+        var rulerVisible = false
 
         /// 左右留白，苹果音乐歌词不贴边
         private let inset: CGFloat = 30
@@ -179,7 +186,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         }
 
         func sig(_ s: LyricStyle) -> String {
-            "\(s.fontSize)-\(s.lineSpacing)-\(s.alignIndex)-\(s.colorIndex)"
+            "\(s.fontSize)-\(s.lineSpacing)-\(s.alignIndex)-\(s.colorIndex)-\(s.fontID)-\(s.showInterludes)-\(s.showTimeRuler)"
         }
 
         private var alignment: NSTextAlignment {
@@ -194,8 +201,11 @@ private struct LyricScrollUIKit: UIViewRepresentable {
 
         func rebuildRows() {
             rowViews.forEach { $0.removeFromSuperview() }
-            rowViews.removeAll(); labels.removeAll()
+            interludeViews.forEach { $0.removeFromSuperview() }
+            rowViews.removeAll(); labels.removeAll(); timeLabels.removeAll()
+            interludeViews.removeAll()
             rowHeights.removeAll(); rowOffsets.removeAll()
+            if !style.showTimeRuler { rulerVisible = false }
             guard let sv = scrollView else { return }
 
             for i in lines.indices {
@@ -214,15 +224,25 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                 lab.text = lines[i].text
                 row.addSubview(lab)
 
+                let tl = UILabel()
+                tl.font = .monospacedDigitSystemFont(ofSize: 9, weight: .medium)
+                tl.textColor = .white
+                tl.textAlignment = .center
+                tl.text = Self.clockText(lines[i].time)
+                tl.alpha = 0
+                row.addSubview(tl)
+
                 sv.addSubview(row)
                 rowViews.append(row)
                 labels.append(lab)
+                timeLabels.append(tl)
             }
 
             linesSig = "\(lines.count)-\(lines.first?.time ?? -1)-\(lines.last?.time ?? -1)"
             styleSig = sig(style)
             layoutRows()
             refreshRows(animated: false)
+            applyRuler(visible: rulerVisible, animated: false)
         }
 
         // MARK: 排版
@@ -230,7 +250,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         /// 用当前字号实测折行高度，保证长句换行也不会压到下一行
         private func measure(_ text: String, width: CGFloat) -> CGFloat {
             let lab = UILabel()
-            lab.font = UIFont.systemFont(ofSize: CGFloat(style.fontSize), weight: .semibold)
+            lab.font = style.uiFont(size: CGFloat(style.fontSize), weight: .semibold)
             lab.numberOfLines = 0
             lab.lineBreakMode = .byWordWrapping
             lab.text = text
@@ -243,16 +263,44 @@ private struct LyricScrollUIKit: UIViewRepresentable {
             let width = sv.bounds.width
             let labelWidth = max(width - inset * 2, 80)
             rowHeights = lines.map { measure($0.text, width: labelWidth) }
+            interludeViews.forEach { $0.removeFromSuperview() }
+            interludeViews.removeAll()
             var y = pad
             rowOffsets = []
+            let markerH: CGFloat = 22
             for i in lines.indices {
                 rowOffsets.append(y)
                 rowViews[i].frame = CGRect(x: 0, y: y, width: width, height: rowHeights[i])
                 labels[i].frame = CGRect(x: inset, y: 0, width: labelWidth, height: rowHeights[i])
-                y += rowHeights[i] + spacing
+                let timeH: CGFloat = 14
+                let firstLineH = min(rowHeights[i], ceil(CGFloat(style.fontSize) * 1.35))
+                timeLabels[i].frame = CGRect(x: 0, y: max(2, (firstLineH - timeH) / 2),
+                                              width: max(inset - 2, 24), height: timeH)
+                y += rowHeights[i]
+
+                if style.showInterludes, i + 1 < lines.count {
+                    let gap = lines[i + 1].time - lines[i].time
+                    if gap >= 6.0 {
+                        let marker = UILabel()
+                        marker.font = .systemFont(ofSize: 11, weight: .medium)
+                        marker.textColor = UIColor.white.withAlphaComponent(0.55)
+                        marker.backgroundColor = UIColor.white.withAlphaComponent(0.07)
+                        marker.textAlignment = .center
+                        marker.text = "♪ 间奏 " + Self.clockText(gap)
+                        marker.layer.cornerRadius = 10
+                        marker.layer.masksToBounds = true
+                        let markerW: CGFloat = 112
+                        marker.frame = CGRect(x: (width - markerW) / 2,
+                                              y: y + spacing * 0.35,
+                                              width: markerW, height: markerH)
+                        sv.addSubview(marker)
+                        interludeViews.append(marker)
+                        y += markerH + spacing * 0.70
+                    }
+                }
+                y += spacing
             }
-            let contentH = pad * 2 + rowHeights.reduce(0, +)
-                + spacing * CGFloat(max(0, lines.count - 1))
+            contentH = max(0, y - spacing + pad)
             sv.contentSize = CGSize(width: width, height: contentH)
             lastWidth = width
         }
@@ -274,7 +322,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                     let scale: CGFloat = active ? 1.0 : (d <= 1 ? 0.94 : (d == 2 ? 0.90 : 0.87))
                     let alpha: CGFloat = active ? 1.0 : (d <= 1 ? 0.55 : (d == 2 ? 0.36 : 0.22))
 
-                    lab.font = UIFont.systemFont(ofSize: base, weight: active ? .semibold : .regular)
+                    lab.font = self.style.uiFont(size: base, weight: active ? .semibold : .regular)
                     lab.textColor = active ? hi : .white
                     lab.textAlignment = align
                     lab.alpha = alpha
@@ -305,7 +353,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         // MARK: 跟随
 
         private func contentHeight() -> CGFloat {
-            pad * 2 + rowHeights.reduce(0, +) + spacing * CGFloat(max(0, lines.count - 1))
+            contentH
         }
 
         func follow(_ idx: Int, animated: Bool) {
@@ -323,6 +371,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
             dragging = true
             paused = true
             idleWork?.cancel()
+            setRuler(true)
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -334,12 +383,14 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
             if !decelerate {
                 dragging = false
+                setRuler(false)
                 startIdle()
             }
         }
 
         func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
             dragging = false
+            setRuler(false)
             startIdle()
         }
 
@@ -350,6 +401,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                 guard let self = self else { return }
                 self.paused = false
                 self.dragging = false
+                self.setRuler(false)
                 self.followCur = -1
                 self.follow(self.cur, animated: true)
             }
@@ -369,8 +421,33 @@ private struct LyricScrollUIKit: UIViewRepresentable {
             onPick(i)
             paused = false
             dragging = false
+            setRuler(false)
             followCur = -1
             follow(i, animated: true)
+        }
+
+        // MARK: 时间标尺
+
+        private static func clockText(_ t: Double) -> String {
+            let total = max(0, Int(t.rounded(.down)))
+            return String(format: "%02d:%02d", total / 60, total % 60)
+        }
+
+        private func applyRuler(visible: Bool, animated: Bool) {
+            let show = visible && style.showTimeRuler
+            let apply = {
+                self.timeLabels.forEach { $0.alpha = show ? 0.55 : 0 }
+            }
+            if animated {
+                UIView.animate(withDuration: 0.18, animations: apply)
+            } else {
+                apply()
+            }
+        }
+
+        private func setRuler(_ visible: Bool) {
+            rulerVisible = visible && style.showTimeRuler
+            applyRuler(visible: rulerVisible, animated: true)
         }
     }
 }
@@ -379,49 +456,80 @@ private struct LyricScrollUIKit: UIViewRepresentable {
 
 struct LyricSettingsPanel: View {
     @ObservedObject var style = LyricStyle.shared
+    @State private var fonts: [LyricFontOption] = FontLibrary.shared.options
+    @State private var showImporter = false
+    @State private var importError = ""
+    @State private var showImportError = false
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("歌词设置")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(.white)
-                Spacer()
-                Button { Player.shared.showLyricSettings = false } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.72))
-                        .frame(width: 30, height: 30)
-                        .background(Color.white.opacity(0.10), in: Circle())
+            header
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 0) {
+                    preview
+                    fontSection
+                    sliderRow("字号", value: $style.fontSize, range: 18...36)
+                    sliderRow("行距", value: $style.lineSpacing, range: 0...30)
+                    colorRow
+                    alignRow
+                    toggleSection
                 }
-                .buttonStyle(.plain)
+                .padding(.bottom, 18)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 16)
-            .padding(.bottom, 10)
-
-            preview
-
-            sliderRow("字号", value: $style.fontSize, range: 18...36)
-            sliderRow("行距", value: $style.lineSpacing, range: 0...30)
-
-            colorRow
-            alignRow
         }
-        .padding(.bottom, 24)
+        .frame(maxHeight: UIScreen.main.bounds.height * 0.76)
+        .padding(.bottom, 18)
         .background(Color(hex: 0x16191F),
                     in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
+        .onAppear {
+            fonts = FontLibrary.shared.reload()
+        }
+        .fileImporter(isPresented: $showImporter, allowedContentTypes: fontImportTypes) { result in
+            switch result {
+            case .success(let url):
+                importFont(url)
+            case .failure(let error):
+                guard (error as NSError).code != NSUserCancelledError else { return }
+                importError = error.localizedDescription
+                showImportError = true
+            }
+        }
+        .alert("字体导入失败", isPresented: $showImportError) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(importError)
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            Text("歌词设置")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundColor(.white)
+            Spacer()
+            Button { Player.shared.showLyricSettings = false } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.white.opacity(0.72))
+                    .frame(width: 30, height: 30)
+                    .background(Color.white.opacity(0.10), in: Circle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 16)
+        .padding(.bottom, 10)
     }
 
     private var preview: some View {
         VStack(alignment: .leading, spacing: CGFloat(style.lineSpacing) * 0.46) {
             Text("思念的海啸 把我困在孤岛")
-                .font(.system(size: CGFloat(style.fontSize), weight: .semibold))
+                .font(style.swiftFont(size: CGFloat(style.fontSize), weight: .semibold))
                 .foregroundColor(style.highlight)
             Text("漂流瓶写着 你别走好不好")
-                .font(.system(size: CGFloat(style.fontSize) * 0.94))
+                .font(style.swiftFont(size: CGFloat(style.fontSize) * 0.94))
                 .foregroundColor(.white.opacity(0.55))
         }
         .multilineTextAlignment(style.textAlignment)
@@ -499,6 +607,125 @@ struct LyricSettingsPanel: View {
         }
         .padding(.horizontal, 18)
         .padding(.top, 6)
+    }
+
+    // MARK: 字体
+
+    private var fontSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("字体")
+                    .font(.system(size: 13))
+                    .foregroundColor(.white.opacity(0.70))
+                Spacer()
+                Button { showImporter = true } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus.circle.fill")
+                        Text("从文件导入")
+                    }
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(T.accent)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(T.accent.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 18)
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(fonts) { f in
+                        let selected = style.fontID == f.id
+                        Button { style.fontID = f.id } label: {
+                            HStack(spacing: 5) {
+                                Text(f.title)
+                                    .font(Font(UIFont(name: f.id, size: 14)
+                                               ?? .systemFont(ofSize: 14)))
+                                    .lineLimit(1)
+                                if f.custom {
+                                    Text("本地")
+                                        .font(.system(size: 9, weight: .medium))
+                                        .opacity(0.75)
+                                }
+                            }
+                            .foregroundColor(selected
+                                             ? Color(hex: 0x0E1013) : .white.opacity(0.82))
+                            .padding(.horizontal, 13)
+                            .padding(.vertical, 8)
+                            .background(selected ? T.accent : Color.white.opacity(0.08),
+                                        in: Capsule())
+                            .overlay(Capsule().stroke(
+                                Color.white.opacity(selected ? 0 : 0.10), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 18)
+            }
+
+            if !fonts.contains(where: { $0.id == style.fontID }) {
+                Text("当前字体不可用，已回退系统字体")
+                    .font(.system(size: 11))
+                    .foregroundColor(.orange.opacity(0.85))
+                    .padding(.horizontal, 18)
+            }
+        }
+        .padding(.top, 12)
+        .padding(.bottom, 4)
+    }
+
+    // MARK: 可开关功能
+
+    private var toggleSection: some View {
+        VStack(spacing: 0) {
+            Rectangle()
+                .fill(Color.white.opacity(0.07))
+                .frame(height: 1)
+                .padding(.horizontal, 18)
+                .padding(.top, 12)
+                .padding(.bottom, 4)
+            toggleRow("间奏提示点", "歌词间隔较长时显示间奏标记",
+                      isOn: $style.showInterludes)
+            toggleRow("拖动显示时间标尺", "拖动歌词时在左侧显示每行时间",
+                      isOn: $style.showTimeRuler)
+        }
+    }
+
+    private func toggleRow(_ title: String, _ subtitle: String,
+                           isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(.white.opacity(0.88))
+                Text(subtitle)
+                    .font(.system(size: 11))
+                    .foregroundColor(.white.opacity(0.42))
+            }
+        }
+        .toggleStyle(SwitchToggleStyle(tint: T.accent))
+        .padding(.horizontal, 18)
+        .padding(.vertical, 9)
+    }
+
+    private func importFont(_ url: URL) {
+        do {
+            let option = try FontLibrary.shared.importFont(from: url)
+            fonts = FontLibrary.shared.options
+            style.fontID = option.id
+        } catch {
+            importError = error.localizedDescription
+            showImportError = true
+        }
+    }
+
+    private var fontImportTypes: [UTType] {
+        var types: [UTType] = [.font]
+        for ext in ["ttf", "otf", "ttc"] {
+            if let t = UTType(filenameExtension: ext) { types.append(t) }
+        }
+        return types
     }
 
 }

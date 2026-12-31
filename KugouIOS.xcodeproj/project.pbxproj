@@ -11,6 +11,7 @@
 		4745B0CCECD46D21C46C1615 /* Core/Api.swift in Sources */ = {isa = PBXBuildFile; fileRef = A94FB14E154B99018660EE09 /* Core/Api.swift */; };
 		30B9EF934936F4FC245AC825 /* Core/ApiCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 873A0311FBD40FA583D027B2 /* Core/ApiCatalog.swift */; };
 		B770670CE022864A8C5A4659 /* Core/CacheManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = B57D16820C4AAB161B022DB7 /* Core/CacheManager.swift */; };
+		016E398D79F8862F15B6BC6A /* Core/FontLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0891034A611F232145A39711 /* Core/FontLibrary.swift */; };
 		A90F9BE5517D30403E6F8E01 /* Core/Gateway.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F44D046CF8B321F9EFBBDB7 /* Core/Gateway.swift */; };
 		A382161E9854327DDCB9B8C0 /* Core/PlayerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05EB09E4178831818D9CE973 /* Core/PlayerEngine.swift */; };
 		E719DFEB74ACB3F265C153C8 /* Core/ResponseCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DECA0C3AD43217787741852 /* Core/ResponseCache.swift */; };
@@ -52,6 +53,7 @@
 		A94FB14E154B99018660EE09 /* Core/Api.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/Api.swift; sourceTree = "<group>"; };
 		873A0311FBD40FA583D027B2 /* Core/ApiCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/ApiCatalog.swift; sourceTree = "<group>"; };
 		B57D16820C4AAB161B022DB7 /* Core/CacheManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/CacheManager.swift; sourceTree = "<group>"; };
+		0891034A611F232145A39711 /* Core/FontLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/FontLibrary.swift; sourceTree = "<group>"; };
 		7F44D046CF8B321F9EFBBDB7 /* Core/Gateway.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/Gateway.swift; sourceTree = "<group>"; };
 		05EB09E4178831818D9CE973 /* Core/PlayerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/PlayerEngine.swift; sourceTree = "<group>"; };
 		7DECA0C3AD43217787741852 /* Core/ResponseCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/ResponseCache.swift; sourceTree = "<group>"; };
@@ -114,6 +116,7 @@
 				A94FB14E154B99018660EE09 /* Core/Api.swift */,
 				873A0311FBD40FA583D027B2 /* Core/ApiCatalog.swift */,
 				B57D16820C4AAB161B022DB7 /* Core/CacheManager.swift */,
+				0891034A611F232145A39711 /* Core/FontLibrary.swift */,
 				7F44D046CF8B321F9EFBBDB7 /* Core/Gateway.swift */,
 				05EB09E4178831818D9CE973 /* Core/PlayerEngine.swift */,
 				7DECA0C3AD43217787741852 /* Core/ResponseCache.swift */,
@@ -240,6 +243,7 @@
 				4745B0CCECD46D21C46C1615 /* Core/Api.swift in Sources */,
 				30B9EF934936F4FC245AC825 /* Core/ApiCatalog.swift in Sources */,
 				B770670CE022864A8C5A4659 /* Core/CacheManager.swift in Sources */,
+				016E398D79F8862F15B6BC6A /* Core/FontLibrary.swift in Sources */,
 				A90F9BE5517D30403E6F8E01 /* Core/Gateway.swift in Sources */,
 				A382161E9854327DDCB9B8C0 /* Core/PlayerEngine.swift in Sources */,
 				E719DFEB74ACB3F265C153C8 /* Core/ResponseCache.swift in Sources */,
@@ -373,14 +377,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 124;
+				CURRENT_PROJECT_VERSION = 125;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = KugouIOS/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.12.4;
+				MARKETING_VERSION = 0.12.5;
 				PRODUCT_BUNDLE_IDENTIFIER = top.cunc.qingcen;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
@@ -393,14 +397,14 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 124;
+				CURRENT_PROJECT_VERSION = 125;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = KugouIOS/Resources/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.12.4;
+				MARKETING_VERSION = 0.12.5;
 				PRODUCT_BUNDLE_IDENTIFIER = top.cunc.qingcen;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;

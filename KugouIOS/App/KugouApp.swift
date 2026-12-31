@@ -10,6 +10,8 @@ struct KugouApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        // 先恢复用户导入的歌词字体，保证首屏歌词/设置面板能立即使用
+        _ = FontLibrary.shared
         // 封面图缓存：后台播放时系统对内存更敏感，内存缓存压到 120 张 / 60MB
         ImageCache.shared.countLimit = 120
         ImageCache.shared.costLimit = 60 * 1024 * 1024
