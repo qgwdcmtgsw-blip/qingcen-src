@@ -446,6 +446,7 @@ struct PlayerRelatedView: View {
 
 struct AudioParamCard: View {
     @ObservedObject var player = Player.shared
+    @ObservedObject var clock = Player.shared.clock
     @State private var audio: AudioInfo?
     @State private var loadedHash = ""
 
@@ -473,7 +474,7 @@ struct AudioParamCard: View {
                     row("语言", lang)
                 }
                 divider
-                row("时长", mmss(player.duration))
+                row("时长", mmss(clock.duration))
             }
         }
         .padding(14)

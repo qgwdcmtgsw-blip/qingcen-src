@@ -9,11 +9,12 @@ import SwiftUIIntrospect
 
 struct PlayerLyricPage: View {
     @ObservedObject var player = Player.shared
+    @ObservedObject var clock = Player.shared.clock
     @ObservedObject var store = Store.shared
     @ObservedObject var style = LyricStyle.shared
 
     private var cur: Int {
-        player.lyric.lastIndex { $0.time <= player.rawTime } ?? -1
+        player.lyric.lastIndex { $0.time <= clock.rawTime } ?? -1
     }
 
     var body: some View {

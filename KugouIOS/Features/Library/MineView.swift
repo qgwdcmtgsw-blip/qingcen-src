@@ -20,7 +20,7 @@ struct MineView: View {
     var body: some View {
         NavigationView {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                LazyVStack(alignment: .leading, spacing: 16) {
                     PageHeader(title: "我的", inset: 0) {
                         NavigationLink(destination: SettingsView()) {
                             Image(systemName: "gearshape")
@@ -404,7 +404,7 @@ struct FavoritesView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 if store.favHashes.isEmpty {
                     Hint(text: "还没收藏歌。歌曲行的爱心就是收藏")
                 } else if list.isEmpty {

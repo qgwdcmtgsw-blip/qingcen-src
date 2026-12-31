@@ -40,6 +40,8 @@ struct HomeView: View {
     private let cols3 = [GridItem(.flexible(), spacing: 10),
                          GridItem(.flexible(), spacing: 10),
                          GridItem(.flexible(), spacing: 10)]
+    private let cols2 = [GridItem(.flexible(), spacing: 10),
+                         GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
         NavigationView {
@@ -71,27 +73,24 @@ struct HomeView: View {
     private var content: some View {
         switch chan {
         case 0: mainFeed
-        case 1: brushTeaser
-        case 2: dailyFeed
-        case 3: rankSection
-        case 4: radioFeed
-        default: newFeed
+        case 1: dailyFeed
+        case 2: rankSection
+        case 3: mvFeed
+        case 4: newFeed
+        default: radioFeed
         }
     }
 
     private var mainFeed: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        LazyVStack(alignment: .leading, spacing: 18) {
             if showOffline && feedIsEmpty { offlineCard }
             bentoRow
             if store.loggedIn && !continueSongs.isEmpty { continueSection }
             if store.loggedIn && !historySongs.isEmpty { forYouSection }
+            if !daily.isEmpty { dailySection }
             if !rankTiles.isEmpty { rankSection }
             if !mvs.isEmpty { mvSection }
             if !newAlbums.isEmpty { albumSection }
-            if !styleSongs.isEmpty { styleSection }
-            if !fmList.isEmpty { fmSection }
-            if !newsByArea.isEmpty { newsSection }
-            if !daily.isEmpty { dailySection }
             playlistSection
         }
     }
@@ -128,20 +127,20 @@ struct HomeView: View {
     }
 
     private var dailyFeed: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        LazyVStack(alignment: .leading, spacing: 18) {
             if !daily.isEmpty { dailySection }
         }
     }
 
     private var radioFeed: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        LazyVStack(alignment: .leading, spacing: 18) {
             if !fmList.isEmpty { fmSection }
             if !styleSongs.isEmpty { styleSection }
         }
     }
 
     private var newFeed: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        LazyVStack(alignment: .leading, spacing: 18) {
             if !newAlbums.isEmpty { albumSection }
             if !newsByArea.isEmpty { newsSection }
         }
@@ -401,8 +400,8 @@ struct HomeView: View {
 
             // 横滑大封面卡：比一列歌单行更抓眼，也更像正经音乐 App 的首页
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(Array(daily.prefix(12).enumerated()), id: \.element.id) { i, s in
+                LazyHStack(spacing: 12) {
+                    ForEach(Array(daily.prefix(8).enumerated()), id: \.element.id) { i, s in
                         Button {
                             player.play(daily, at: i, from: "每日推荐")
                         } label: {
@@ -479,33 +478,80 @@ struct HomeView: View {
 
     // MARK: 顶部频道 + 搜索胶囊（对齐酷狗首页：频道横排 + 带热搜词的搜索条）
 
-    private let channels = ["推荐", "刷歌", "每日", "排行", "电台", "新碟"]
+    private let channels = ["推荐", "每日", "排行", "MV", "新碟", "电台"]
 
     private var topBar: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 22) {
-                    ForEach(Array(channels.enumerated()), id: \.offset) { i, name in
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.18)) { chan = i }
-                        } label: {
-                            VStack(spacing: 5) {
-                                Text(name)
-                                    .font(.system(size: chan == i ? 19 : 16, weight: chan == i ? .heavy : .medium))
-                                    .foregroundColor(chan == i ? T.text : T.dim)
-                                Capsule()
-                                    .fill(chan == i ? T.accent : Color.clear)
-                                    .frame(width: 18, height: 3)
-                            }
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(T.brandGradient)
+                    Image(systemName: "waveform")
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(.white)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 4)
+                .frame(width: 36, height: 36)
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("青岑音乐")
+                        .font(.system(size: 18, weight: .heavy))
+                        .foregroundColor(T.text)
+                    Text(greeting)
+                        .font(.system(size: 10))
+                        .foregroundColor(T.sub)
+                }
+
+                Spacer(minLength: 0)
+
+                Button { showBrush = true } label: {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(T.accent)
+                        .frame(width: 36, height: 36)
+                        .background(T.accentSoft, in: Circle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    store.theme = (store.theme == "dark" ? "light" : "dark")
+                } label: {
+                    Image(systemName: store.theme == "dark" ? "sun.max.fill" : "moon.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(T.dim)
+                        .frame(width: 36, height: 36)
+                        .background(T.fill, in: Circle())
+                }
+                .buttonStyle(.plain)
             }
+            .padding(.horizontal, 16)
+
             searchPill
+            channelTabs
+        }
+    }
+
+    private var channelTabs: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 20) {
+                ForEach(Array(channels.enumerated()), id: \.offset) { i, name in
+                    let on = chan == i
+                    Button {
+                        chan = i
+                    } label: {
+                        VStack(spacing: 5) {
+                            Text(name)
+                                .font(.system(size: 15, weight: on ? .bold : .medium))
+                                .foregroundColor(on ? T.text : T.dim)
+                            Capsule()
+                                .fill(on ? T.accent : Color.clear)
+                                .frame(width: 16, height: 3)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
         }
     }
 
@@ -515,7 +561,7 @@ struct HomeView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(T.accent)
-                Text(hotWord.isEmpty ? "搜索歌曲、歌手、歌单" : hotWord)
+                Text(hotWord.isEmpty ? "搜索歌曲、歌手、歌单、MV" : hotWord)
                     .font(.system(size: 13.5))
                     .foregroundColor(T.dim)
                     .lineLimit(1)
@@ -536,7 +582,7 @@ struct HomeView: View {
 
     private var bentoRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+            LazyHStack(spacing: 10) {
                 NavigationLink(destination: ListenRadioView()) {
                     bentoBig(title: "猜你喜欢",
                              sub: recSongs.isEmpty ? "红心 / 小众 / 场景电台"
@@ -696,8 +742,8 @@ struct HomeView: View {
             SectionHead(title: "排行榜") { EmptyView() }
                 .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(Array(rankTiles.prefix(8))) { t in
+                LazyHStack(spacing: 12) {
+                    ForEach(Array(rankTiles.prefix(6))) { t in
                         NavigationLink(destination: RankDetailView(rankid: t.id, cid: t.extra, title: t.name)) {
                             VStack(alignment: .leading, spacing: 7) {
                                 KCover(url: t.cover, size: 112, radius: 14)
@@ -725,8 +771,8 @@ struct HomeView: View {
             SectionHead(title: "新碟上架") { EmptyView() }
                 .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(Array(newAlbums.prefix(10))) { a in
+                LazyHStack(spacing: 12) {
+                    ForEach(Array(newAlbums.prefix(8))) { a in
                         NavigationLink(destination: AlbumView(album: a)) {
                             VStack(alignment: .leading, spacing: 7) {
                                 KCover(url: a.cover, size: 112, radius: 14)
@@ -751,6 +797,35 @@ struct HomeView: View {
 
     // MARK: MV
 
+    private var mvFeed: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHead(title: "MV") {
+                NavigationLink(destination: MvHomeView()) {
+                    Text("搜索 MV")
+                        .font(.system(size: 12))
+                        .foregroundColor(T.dim)
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 16)
+
+            if mvs.isEmpty {
+                Hint(text: "正在加载 MV…")
+                    .padding(.horizontal, 16)
+            } else {
+                LazyVGrid(columns: cols2, alignment: .leading, spacing: 16) {
+                    ForEach(mvs) { mv in
+                        NavigationLink(destination: MvView(mv: mv)) {
+                            MvCard(mv: mv)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+    }
+
     private var mvSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             SectionHead(title: "MV") {
@@ -767,8 +842,8 @@ struct HomeView: View {
             .padding(.horizontal, 16)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(Array(mvs.prefix(10))) { mv in
+                LazyHStack(spacing: 12) {
+                    ForEach(Array(mvs.prefix(8))) { mv in
                         NavigationLink(destination: MvView(mv: mv)) {
                             MvCard(mv: mv)
                                 .frame(width: 204, alignment: .leading)
@@ -843,8 +918,8 @@ struct HomeView: View {
             SectionHead(title: "电台") { EmptyView() }
                 .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(Array(fmList.prefix(12))) { ch in
+                LazyHStack(spacing: 12) {
+                    ForEach(Array(fmList.prefix(8))) { ch in
                         Button {
                             playFm(ch)
                         } label: {
@@ -940,10 +1015,10 @@ struct HomeView: View {
         guard !loading else { return }
         loading = true
         page = 1
-        Api.shared.playlists(categoryId: "0", page: 1, size: 12) { list in
+        Api.shared.playlists(categoryId: "0", page: 1, size: 9) { list in
             loading = false
             tiles = list
-            end = list.count < 12
+            end = list.count < 9
         }
     }
 
@@ -952,10 +1027,10 @@ struct HomeView: View {
         Api.shared.searchMvs(q) { list in
             if list.isEmpty, q != "周杰伦" {
                 Api.shared.searchMvs("周杰伦") { fallback in
-                    mvs = Array(fallback.prefix(10))
+                    mvs = Array(fallback.prefix(8))
                 }
             } else {
-                mvs = Array(list.prefix(10))
+                mvs = Array(list.prefix(8))
             }
         }
     }
@@ -979,10 +1054,10 @@ struct HomeView: View {
         guard !loading, !end else { return }
         loading = true
         let next = page + 1
-        Api.shared.playlists(categoryId: "0", page: next, size: 12) { list in
+        Api.shared.playlists(categoryId: "0", page: next, size: 9) { list in
             loading = false
             page = next
-            end = list.count < 12
+            end = list.count < 9
             var seen = Set(tiles.map { $0.id })
             for t in list where !seen.contains(t.id) {
                 tiles.append(t)

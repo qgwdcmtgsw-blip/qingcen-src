@@ -144,16 +144,22 @@ final class LyricStyle: ObservableObject {
     }
 }
 
+/// 高频播放进度单独放一个对象：列表页只观察 Player 的「当前歌/播放状态」，
+/// 不再被 0.1 秒一次的 currentTime / progress 刷新带着整页重绘。
+final class PlaybackClock: ObservableObject {
+    @Published var progress: Double = 0
+    @Published var currentTime: Int = 0
+    @Published var rawTime: Double = 0
+    @Published var duration: Int = 0
+}
+
 final class Player: ObservableObject {
     static let shared = Player()
 
+    let clock = PlaybackClock()
+
     @Published var current: Song?
     @Published var playing = false
-    @Published var progress: Double = 0
-    @Published var currentTime: Int = 0
-    /// 精确到小数的播放秒数，用于 KRC 逐字点亮
-    @Published var rawTime: Double = 0
-    @Published var duration: Int = 0
     @Published var showFull = false
     @Published var loading = false
     @Published var lyric: [LyricLine] = []
@@ -169,15 +175,29 @@ final class Player: ObservableObject {
     @Published var focusToken = 0
     /// 列表进入多选态时先把 mini 播放条藏起来，免得压住底部操作栏
     @Published var miniBarHidden = false
+    /// 定时关闭：到点自动暂停
+    @Published var sleepTimerEnd: Date?
+    @Published var sleepRemaining: Int = 0
 
     // 队列和下标都要能被界面观察到（删歌 / 换曲后队列页要立刻刷新）
     @Published private var queue: [Song] = []
     @Published private var index = 0
 
+    var progress: Double { clock.progress }
+    var currentTime: Int { clock.currentTime }
+    /// 精确到小数的播放秒数，用于 KRC 逐字点亮
+    var rawTime: Double { clock.rawTime }
+    var duration: Int { clock.duration }
+    var sleepTimerText: String {
+        let s = max(sleepRemaining, 0)
+        return String(format: "%d:%02d", s / 60, s % 60)
+    }
+
     var queueSongs: [Song] { queue }
     var currentIndex: Int { index }
     private let av = AVPlayer()
     private var timer: Timer?
+    private var sleepTimer: Timer?
     /// 换歌/切音质时给网络请求留出后台时间，避免音频空档被系统挂起
     private var bgTask: UIBackgroundTaskIdentifier = .invalid
     private var endObserver: NSObjectProtocol?
@@ -323,12 +343,12 @@ final class Player: ObservableObject {
         current = song
         Store.shared.addRecent(song)
         loading = true
-        progress = 0
-        currentTime = 0
-        rawTime = 0
+        clock.progress = 0
+        clock.currentTime = 0
+        clock.rawTime = 0
         pendingSeek = nil
         pendingSeekDeadline = nil
-        duration = max(song.duration, 0)
+        clock.duration = max(song.duration, 0)
         lyric = []
         // 已下载的歌优先读沙盒里缓存的歌词，飞行模式也有词
         if let local = DL.localLyric(song.hash) {
@@ -432,7 +452,7 @@ final class Player: ObservableObject {
     func reloadCurrent(keepPosition: Bool) {
         guard let song = current else { return }
         activateAudioSession()
-        let pos = keepPosition ? rawTime : 0
+        let pos = keepPosition ? clock.rawTime : 0
         let filePath = song.localFile ?? DL.path(hash: song.hash)
         if FileManager.default.fileExists(atPath: filePath) { return }
         beginLoadTask()
@@ -475,6 +495,45 @@ final class Player: ObservableObject {
             startTimer()
         }
         pushNow(force: true)
+    }
+
+    // MARK: 定时关闭
+
+    func setSleepTimer(minutes: Int) {
+        cancelSleepTimer()
+        guard minutes > 0 else { return }
+        let end = Date().addingTimeInterval(Double(minutes * 60))
+        sleepTimerEnd = end
+        sleepRemaining = minutes * 60
+        let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            self?.tickSleepTimer()
+        }
+        RunLoop.main.add(t, forMode: .common)
+        sleepTimer = t
+    }
+
+    func cancelSleepTimer() {
+        sleepTimer?.invalidate()
+        sleepTimer = nil
+        sleepTimerEnd = nil
+        sleepRemaining = 0
+    }
+
+    private func tickSleepTimer() {
+        guard let end = sleepTimerEnd else {
+            return
+        }
+        let left = Int(ceil(end.timeIntervalSinceNow))
+        if left <= 0 {
+            if av.timeControlStatus == .playing {
+                av.pause()
+                playing = false
+                pushNow(force: true)
+            }
+            cancelSleepTimer()
+        } else {
+            sleepRemaining = left
+        }
     }
 
     func next(auto: Bool = false) {
@@ -634,10 +693,10 @@ final class Player: ObservableObject {
         seekTimeout = nil
         let total = usableDuration()
         if total > 0 {
-            progress = min(max(now / total, 0), 1)
+            clock.progress = min(max(now / total, 0), 1)
         }
-        rawTime = now
-        currentTime = Int(now)
+        clock.rawTime = now
+        clock.currentTime = Int(now)
     }
 
     private func startTimer() {
@@ -664,10 +723,10 @@ final class Player: ObservableObject {
             let total = self.usableDuration()
             let now = self.av.currentTime().seconds
             guard total > 0, now.isFinite else { return }
-            self.progress = min(max(now / total, 0), 1)
-            self.currentTime = Int(now)
-            self.rawTime = now
-            self.duration = Int(max(total, Double(self.current?.duration ?? 0)))
+            self.clock.progress = min(max(now / total, 0), 1)
+            self.clock.currentTime = Int(now)
+            self.clock.rawTime = now
+            self.clock.duration = Int(max(total, Double(self.current?.duration ?? 0)))
             let isPlaying = self.av.timeControlStatus == .playing
             if isPlaying != self.playing {
                 self.playing = isPlaying
@@ -785,6 +844,7 @@ final class Player: ObservableObject {
     /// 回到前台 / 被锁屏卡片拉起时，重新接管音频会话并把锁屏信息刷一遍
     func awaken() {
         activateAudioSession()
+        tickSleepTimer()
         guard current != nil else { return }
         lastPushedLine = ""
         updateNowPlaying()

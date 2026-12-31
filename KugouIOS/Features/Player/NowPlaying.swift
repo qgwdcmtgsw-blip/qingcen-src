@@ -9,6 +9,7 @@ import SwiftUIIntrospect
 
 struct MiniBar: View {
     @ObservedObject var player = Player.shared
+    @ObservedObject var clock = Player.shared.clock
 
     /// 正在唱的那一句；没在播 / 没歌词就返回 nil（这时退回显示歌名）
     private var nowLine: String? {
@@ -67,8 +68,8 @@ struct MiniBar: View {
     /// 底部细进度线：不占地方，但一眼能看到播到哪儿
     private var progress: some View {
         GeometryReader { g in
-            let p = player.duration > 0
-                ? min(max(player.rawTime / Double(player.duration), 0), 1)
+            let p = clock.duration > 0
+                ? min(max(clock.rawTime / Double(clock.duration), 0), 1)
                 : 0
             ZStack(alignment: .leading) {
                 Capsule().fill(T.line.opacity(0.85))
@@ -353,7 +354,22 @@ struct PlayerView: View {
 
                 Spacer()
 
-                HStack(spacing: 20) {
+                HStack(spacing: 18) {
+                    Menu {
+                        ForEach([15, 30, 45, 60, 90], id: \.self) { m in
+                            Button("\(m) 分钟") { player.setSleepTimer(minutes: m) }
+                        }
+                        if player.sleepTimerEnd != nil {
+                            Divider()
+                            Button("关闭定时", role: .destructive) { player.cancelSleepTimer() }
+                        }
+                    } label: {
+                        Image(systemName: player.sleepTimerEnd == nil ? "timer" : "timer.circle.fill")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundColor(player.sleepTimerEnd == nil ? Color.white.opacity(0.9) : T.accent)
+                    }
+                    .buttonStyle(.plain)
+
                     Button { player.showQueue = true } label: {
                         Image(systemName: "list.bullet")
                             .font(.system(size: 17, weight: .medium))
@@ -402,6 +418,7 @@ struct PlayerView: View {
 
 struct PlayerBottomBar: View {
     @ObservedObject var player = Player.shared
+    @ObservedObject var clock = Player.shared.clock
     @EnvironmentObject var store: Store
     @Binding var page: Int
 
@@ -414,7 +431,7 @@ struct PlayerBottomBar: View {
     }
 
     private var shownTime: Int {
-        scrubbing ? Int(draft * Double(max(player.duration, 1))) : player.currentTime
+        scrubbing ? Int(draft * Double(max(clock.duration, 1))) : clock.currentTime
     }
 
     var body: some View {
@@ -501,7 +518,7 @@ struct PlayerBottomBar: View {
             // 自绘细杆：平时 2.5pt 且不显示拇指（贴近 Apple Music），按住拖动才浮出拇指
             GeometryReader { geo in
                 let wd = max(geo.size.width, 1)
-                let ratio = CGFloat(min(max(scrubbing ? draft : player.progress, 0), 1))
+                let ratio = CGFloat(min(max(scrubbing ? draft : clock.progress, 0), 1))
                 let knob: CGFloat = scrubbing ? 15 : 0
                 ZStack(alignment: .leading) {
                     Capsule()
@@ -544,7 +561,7 @@ struct PlayerBottomBar: View {
             HStack {
                 Text(mmss(shownTime))
                 Spacer()
-                Text(mmss(player.duration))
+                Text(mmss(clock.duration))
             }
             .font(.system(size: 11).monospacedDigit())
             .foregroundColor(.white.opacity(0.60))
@@ -624,11 +641,12 @@ struct PlayerBottomBar: View {
 
 struct PlayerCoverPage: View {
     @ObservedObject var player = Player.shared
+    @ObservedObject var clock = Player.shared.clock
     @ObservedObject var store = Store.shared
     @Binding var page: Int
 
     private var cur: Int {
-        player.lyric.lastIndex { $0.time <= Double(player.currentTime) } ?? -1
+        player.lyric.lastIndex { $0.time <= Double(clock.currentTime) } ?? -1
     }
 
     private var preview: [String] {
@@ -686,6 +704,12 @@ struct PlayerCoverPage: View {
                         }
                         .buttonStyle(.plain)
                         PlayerChip(text: "3D丽音")
+                    }
+                    if player.sleepTimerEnd != nil {
+                        Button { player.cancelSleepTimer() } label: {
+                            PlayerChip(text: "定时 \(player.sleepTimerText) · 点此取消")
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, 24)

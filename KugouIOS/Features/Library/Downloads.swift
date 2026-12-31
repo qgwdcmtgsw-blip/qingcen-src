@@ -170,11 +170,11 @@ struct DownloadsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 10) {
+            LazyVStack(spacing: 10) {
                 if list.isEmpty {
                     Hint(text: dl.active.isEmpty ? "还没有下载。播放页「更多」里有下载按钮" : "正在下载…")
                 } else {
-                    VStack(spacing: 0) {
+                    LazyVStack(spacing: 0) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { i, s in
                             HStack(spacing: 4) {
                                 SongRow(

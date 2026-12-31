@@ -114,7 +114,7 @@ struct RecentView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) {
+            LazyVStack(spacing: 0) {
                 if list.isEmpty {
                     Hint(text: "还没有播放记录，随便点一首歌就有了")
                 } else {
