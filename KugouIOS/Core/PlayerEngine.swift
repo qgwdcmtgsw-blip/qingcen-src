@@ -210,6 +210,8 @@ final class Player: ObservableObject {
     /// 定时关闭：到点自动暂停
     @Published var sleepTimerEnd: Date?
     @Published var sleepRemaining: Int = 0
+    /// 无损曲目正在等落盘再跳转（界面显示「精确定位中…」）
+    @Published var preciseSeekPending = false
 
     // 队列和下标都要能被界面观察到（删歌 / 换曲后队列页要立刻刷新）
     @Published private var queue: [Song] = []
@@ -277,6 +279,11 @@ final class Player: ObservableObject {
     private var cachingHash: String?
     /// 落盘期间又点的目标位置，落完直接跳到这里
     private var pendingAfterCache: Double?
+    /// 远程 FLAC 上的拖动：先记住目标，等整首落盘、换成沙盒文件后再精确跳。
+    /// 远程流 seek 只能按平均码率猜字节位，落点常差好几秒，而播放器回报的时间轴
+    /// 又是「请求的那个时刻」，所以一跳完歌词就和耳朵听到的错开。
+    private var pendingFlacSeek: Double?
+    private var pendingFlacSeekAt: Date?
     private var refilling = false
     /// 上一次已经推给系统的歌词行，变了才刷新，省电也避开系统限流
     private var lastPushedLine = ""
@@ -402,6 +409,9 @@ final class Player: ObservableObject {
         clockAnchorValue = 0
         pendingSeek = nil
         pendingSeekDeadline = nil
+        pendingFlacSeek = nil
+        pendingFlacSeekAt = nil
+        preciseSeekPending = false
         clock.duration = max(song.duration, 0)
         lyric = []
         // 已下载的歌优先读沙盒里缓存的歌词，飞行模式也有词
@@ -466,25 +476,7 @@ final class Player: ObservableObject {
                     guard let self = self,
                           self.current?.hash == song.hash,
                           self.streamURL == s else { return }
-                    DL.shared.cacheStream(url: s, hash: song.hash, priority: 0.5) { [weak self] path in
-                        guard let self = self, let path,
-                              self.current?.hash == song.hash,
-                              self.streamURL == s,
-                              !self.seeking
-                        else { return }
-                        let attrs = try? FileManager.default.attributesOfItem(atPath: path)
-                        let bytes = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
-                        guard bytes > 1_000_000 else { return }
-                        let current = self.av.currentTime().seconds
-                        let position = current.isFinite ? current : self.clock.rawTime
-                        let wasPlaying = self.playing
-                        self.av.replaceCurrentItem(with: AVPlayerItem(url: URL(fileURLWithPath: path)))
-                        if wasPlaying { self.av.play() }
-                        self.playing = wasPlaying
-                        self.startTimer()
-                        self.performSeek(target: max(0, position), ratio: nil)
-                        self.pushNow(force: true)
-                    }
+                    self.prefetchFlac(hash: song.hash, url: s, priority: 0.5)
                 }
             }
         }
@@ -493,7 +485,7 @@ final class Player: ObservableObject {
     /// 本地文件直接播（已下载的歌，断网也能放）
     private func startFile(_ u: URL) {
         activateAudioSession()
-        av.replaceCurrentItem(with: AVPlayerItem(url: u))
+        av.replaceCurrentItem(with: makeItem(u))
         av.play()
         playing = true
         startTimer()
@@ -536,7 +528,7 @@ final class Player: ObservableObject {
                 self.playing = false
                 return
             }
-            self.av.replaceCurrentItem(with: AVPlayerItem(url: u))
+            self.av.replaceCurrentItem(with: self.makeItem(u))
             self.av.play()
             self.playing = true
             self.startTimer()
@@ -723,6 +715,23 @@ final class Player: ObservableObject {
         let total = usableDuration()
         var t = max(0, target)
         if total > 0 { t = min(t, total) }
+        // 还在放远程 FLAC 时不要直接 seek：AVFoundation 只能按平均码率估字节位，
+        // 跳完耳朵听到的位置和 currentTime 报的位置差好几秒，歌词就整段错开。
+        // 这里先记下目标，等整首落盘换成本地文件再跳；等待期间音乐照常播、歌词不失步。
+        if remoteFlacStream, let hash = current?.hash, let s = streamURL {
+            pendingFlacSeek = t
+            pendingFlacSeekAt = Date()
+            preciseSeekPending = true
+            prefetchFlac(hash: hash, url: s, priority: 1.0)
+            return
+        }
+        seekNow(target: t, ratio: ratio)
+    }
+
+    private func seekNow(target: Double, ratio: Double?) {
+        let total = usableDuration()
+        var t = max(0, target)
+        if total > 0 { t = min(t, total) }
         let time = CMTime(seconds: t, preferredTimescale: 600)
 
         seeking = true
@@ -759,6 +768,76 @@ final class Player: ObservableObject {
         Store.shared.quality == "flac" || Store.shared.quality == "auto"
     }
 
+    /// 当前是不是还在放远程 FLAC。换成沙盒文件后 streamURL 会清空，这里就是 false
+    private var remoteFlacStream: Bool {
+        guard let s = streamURL, let u = URL(string: s), !u.isFileURL else { return false }
+        return u.pathExtension.lowercased() == "flac"
+    }
+
+    /// 本地无损用精确时间轴的 asset：AVFoundation 会读整份文件的 seektable，
+    /// 拖动才能落到实处。远程流不能加这个选项，否则起播要等它把时长算完。
+    private func makeItem(_ u: URL) -> AVPlayerItem {
+        guard u.isFileURL, u.pathExtension.lowercased() == "flac" else {
+            return AVPlayerItem(url: u)
+        }
+        let asset = AVURLAsset(url: u, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+        return AVPlayerItem(asset: asset)
+    }
+
+    /// 无损流：边播边整首落盘，落完换成沙盒文件。
+    /// 只有本地文件能按 seektable 精确定位，远程流做不到，所以拖动都等这一步。
+    private func prefetchFlac(hash: String, url: String, priority: Float) {
+        let cached = DL.cachePath(hash: hash)
+        if FileManager.default.fileExists(atPath: cached) {
+            adoptLocalFlac(hash: hash, path: cached)
+            return
+        }
+        if cachingHash == hash { return }
+        cachingHash = hash
+        DL.shared.cacheStream(url: url, hash: hash, priority: priority) { [weak self] path in
+            guard let self = self else { return }
+            if self.cachingHash == hash { self.cachingHash = nil }
+            guard let path else {
+                // 落盘失败（直链过期之类）：退回远程流上的一次近似跳转，总比按下去没反应好
+                if self.current?.hash == hash, self.streamURL == url, let p = self.pendingFlacSeek {
+                    self.pendingFlacSeek = nil
+                    self.pendingFlacSeekAt = nil
+                    self.preciseSeekPending = false
+                    self.seekNow(target: p, ratio: nil)
+                }
+                return
+            }
+            guard self.streamURL == url else { return }
+            self.adoptLocalFlac(hash: hash, path: path)
+        }
+    }
+
+    /// 把当前播放无感切到落好盘的 FLAC 上，并补做等待中的跳转
+    private func adoptLocalFlac(hash: String, path: String) {
+        guard current?.hash == hash else { return }
+        guard FileManager.default.fileExists(atPath: path) else { return }
+        let attrs = try? FileManager.default.attributesOfItem(atPath: path)
+        let bytes = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        guard bytes > 1_000_000 else { return }
+        let live = av.currentTime().seconds
+        let position = pendingFlacSeek ?? (live.isFinite ? live : clock.rawTime)
+        let wasPlaying = playing || av.timeControlStatus == .playing
+        av.replaceCurrentItem(with: makeItem(URL(fileURLWithPath: path)))
+        streamURL = nil
+        if wasPlaying { av.play() }
+        playing = wasPlaying
+        startTimer()
+        pendingFlacSeek = nil
+        pendingFlacSeekAt = nil
+        preciseSeekPending = false
+        if position > 0 {
+            // 换 item 后 currentTime 会瞬间回到 0，先冻住时钟，等补做的跳转落地再回写
+            seeking = true
+            schedulePendingSeek(position)
+        }
+        pushNow(force: true)
+    }
+
     private func commitSeek(_ now: Double) {
         seeking = false
         seekTimeout?.cancel()
@@ -793,6 +872,12 @@ final class Player: ObservableObject {
                 }
             }
             if self.seeking { return }
+            // 等落盘的拖动别一直挂着：超过 20 秒还没落完就丢掉，免得几分钟后突然跳走
+            if let at = self.pendingFlacSeekAt, Date().timeIntervalSince(at) > 20 {
+                self.pendingFlacSeek = nil
+                self.pendingFlacSeekAt = nil
+                self.preciseSeekPending = false
+            }
             let total = self.usableDuration()
             let now = self.av.currentTime().seconds
             guard total > 0, now.isFinite else { return }

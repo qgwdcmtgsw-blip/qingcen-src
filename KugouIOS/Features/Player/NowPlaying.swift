@@ -561,10 +561,18 @@ struct PlayerBottomBar: View {
             HStack {
                 Text(mmss(shownTime))
                 Spacer()
+                if player.preciseSeekPending {
+                    Text("精确定位中…")
+                        .font(.system(size: 11))
+                        .foregroundColor(.white.opacity(0.78))
+                        .transition(.opacity)
+                }
+                Spacer()
                 Text(mmss(clock.duration))
             }
             .font(.system(size: 11).monospacedDigit())
             .foregroundColor(.white.opacity(0.60))
+            .animation(.easeOut(duration: 0.18), value: player.preciseSeekPending)
         }
     }
 
