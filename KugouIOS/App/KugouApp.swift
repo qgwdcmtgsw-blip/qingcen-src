@@ -12,6 +12,8 @@ struct KugouApp: App {
     init() {
         // 先恢复用户导入的歌词字体，保证首屏歌词/设置面板能立即使用
         _ = FontLibrary.shared
+        // 存活上报：让后台能看到在线设备、App 版本、系统版本与地区
+        Presence.start()
         // 封面图缓存：后台播放时系统对内存更敏感，内存缓存压到 120 张 / 60MB
         ImageCache.shared.countLimit = 120
         ImageCache.shared.costLimit = 60 * 1024 * 1024
