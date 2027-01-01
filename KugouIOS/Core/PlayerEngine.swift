@@ -459,14 +459,32 @@ final class Player: ObservableObject {
             self.playing = true
             self.startTimer()
             self.pushNow(force: true)
-            // 边听边把整首无损落到 Caches/AudioCache，下次直接本地起播，seek 也更准。
-            // 延迟 6 秒、低优先级下载，先让当前流缓冲稳定，避免和正在播放的音频抢带宽。
-            if self.losslessMode {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            // 边听边把整首 FLAC 落到 Caches/AudioCache。归档完成后无缝换成本地文件：
+            // 远程 FLAC 的 seek 落点依赖流的 seektable，经常偏几百毫秒；本地文件定位才是样本级准确的。
+            if self.losslessMode, u.pathExtension.lowercased() == "flac" {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
                     guard let self = self,
                           self.current?.hash == song.hash,
-                          self.playing else { return }
-                    DL.shared.cacheStream(url: s, hash: song.hash) { _ in }
+                          self.streamURL == s else { return }
+                    DL.shared.cacheStream(url: s, hash: song.hash, priority: 0.5) { [weak self] path in
+                        guard let self = self, let path,
+                              self.current?.hash == song.hash,
+                              self.streamURL == s,
+                              !self.seeking
+                        else { return }
+                        let attrs = try? FileManager.default.attributesOfItem(atPath: path)
+                        let bytes = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+                        guard bytes > 1_000_000 else { return }
+                        let current = self.av.currentTime().seconds
+                        let position = current.isFinite ? current : self.clock.rawTime
+                        let wasPlaying = self.playing
+                        self.av.replaceCurrentItem(with: AVPlayerItem(url: URL(fileURLWithPath: path)))
+                        if wasPlaying { self.av.play() }
+                        self.playing = wasPlaying
+                        self.startTimer()
+                        self.performSeek(target: max(0, position), ratio: nil)
+                        self.pushNow(force: true)
+                    }
                 }
             }
         }

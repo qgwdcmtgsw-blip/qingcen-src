@@ -43,7 +43,9 @@ final class DL: ObservableObject {
     }
 
     /// 把远程音频整份落到 Cache，完成后回调本地路径
-    func cacheStream(url: String, hash: String, ext: String = "flac", _ done: @escaping (String?) -> Void) {
+    func cacheStream(url: String, hash: String, ext: String = "flac",
+                     priority: Float = 0.2,
+                     _ done: @escaping (String?) -> Void) {
         let dest = DL.cachePath(hash: hash, ext: ext)
         if FileManager.default.fileExists(atPath: dest) { done(dest); return }
         guard let u = URL(string: url) else { done(nil); return }
@@ -75,7 +77,7 @@ final class DL: ObservableObject {
                 DispatchQueue.main.async { done(nil) }
             }
         }
-        t.priority = 0.2
+        t.priority = priority
         t.resume()
     }
 
