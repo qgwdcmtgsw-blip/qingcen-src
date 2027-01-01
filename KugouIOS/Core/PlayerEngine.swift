@@ -284,6 +284,9 @@ final class Player: ObservableObject {
     /// 又是「请求的那个时刻」，所以一跳完歌词就和耳朵听到的错开。
     private var pendingFlacSeek: Double?
     private var pendingFlacSeekAt: Date?
+    /// 正在后台备本地 item（备好再换，避免挂着再 seek 的顿挫）
+    private var adoptingLocal = false
+    private var preparedItem: AVPlayerItem?
     private var refilling = false
     /// 上一次已经推给系统的歌词行，变了才刷新，省电也避开系统限流
     private var lastPushedLine = ""
@@ -411,6 +414,8 @@ final class Player: ObservableObject {
         pendingSeekDeadline = nil
         pendingFlacSeek = nil
         pendingFlacSeekAt = nil
+        adoptingLocal = false
+        preparedItem = nil
         preciseSeekPending = false
         clock.duration = max(song.duration, 0)
         lyric = []
@@ -784,8 +789,8 @@ final class Player: ObservableObject {
         return AVPlayerItem(asset: asset)
     }
 
-    /// 无损流：边播边整首落盘，落完换成沙盒文件。
-    /// 只有本地文件能按 seektable 精确定位，远程流做不到，所以拖动都等这一步。
+    /// 无损流：边播边整首落盘。落完先不切——正听着歌突然换 item 会卡一下 / 跳一下；
+    /// 等真要拖动时再换成本地文件（提前备好、跳到目标位置再挂上去），听歌过程全程无缝。
     private func prefetchFlac(hash: String, url: String, priority: Float) {
         let cached = DL.cachePath(hash: hash)
         if FileManager.default.fileExists(atPath: cached) {
@@ -808,34 +813,84 @@ final class Player: ObservableObject {
                 return
             }
             guard self.streamURL == url else { return }
-            self.adoptLocalFlac(hash: hash, path: path)
+            // 没人等着跳转就只留文件、不换 item：换 item 本身就会打断正在播的声音
+            if self.pendingFlacSeek != nil {
+                self.adoptLocalFlac(hash: hash, path: path)
+            }
         }
     }
 
-    /// 把当前播放无感切到落好盘的 FLAC 上，并补做等待中的跳转
+    /// 把当前播放无感切到落好盘的 FLAC 上。
+    /// 先在后台把本地 item 备好（等它就绪并跳到目标位置），再一次性挂到播放器上——
+    /// 挂上之后再 seek 会先出一段旧位置的声音，听起来就是「切本地时卡一下」。
     private func adoptLocalFlac(hash: String, path: String) {
-        guard current?.hash == hash else { return }
+        guard current?.hash == hash, streamURL != nil else { return }
+        guard !adoptingLocal else { return }
         guard FileManager.default.fileExists(atPath: path) else { return }
         let attrs = try? FileManager.default.attributesOfItem(atPath: path)
         let bytes = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
         guard bytes > 1_000_000 else { return }
+        adoptingLocal = true
         let live = av.currentTime().seconds
-        let position = pendingFlacSeek ?? (live.isFinite ? live : clock.rawTime)
-        let wasPlaying = playing || av.timeControlStatus == .playing
-        av.replaceCurrentItem(with: makeItem(URL(fileURLWithPath: path)))
-        streamURL = nil
-        if wasPlaying { av.play() }
-        playing = wasPlaying
-        startTimer()
-        pendingFlacSeek = nil
-        pendingFlacSeekAt = nil
-        preciseSeekPending = false
-        if position > 0 {
-            // 换 item 后 currentTime 会瞬间回到 0，先冻住时钟，等补做的跳转落地再回写
-            seeking = true
-            schedulePendingSeek(position)
+        let wanted = pendingFlacSeek ?? (live.isFinite ? live : clock.rawTime)
+        let total = usableDuration()
+        let position = max(0, total > 0 ? min(wanted, total) : wanted)
+        let startedAt = Date()
+        prepareLocalItem(URL(fileURLWithPath: path), at: position) { [weak self] item in
+            guard let self = self else { return }
+            self.adoptingLocal = false
+            guard self.current?.hash == hash, self.streamURL != nil else { return }
+            let wasPlaying = self.playing || self.av.timeControlStatus == .playing
+            // 预定位到挂上之间歌还在往前走，这段时长要补回去，接缝才听不出来
+            let drift = wasPlaying ? Date().timeIntervalSince(startedAt) : 0
+            var landed = self.pendingFlacSeek ?? (position + drift)
+            let totalNow = self.usableDuration()
+            if totalNow > 0 { landed = min(max(landed, 0), totalNow) }
+            self.preparedItem = nil
+            self.av.replaceCurrentItem(with: item)
+            self.streamURL = nil
+            if wasPlaying { self.av.play() }
+            self.playing = wasPlaying
+            self.startTimer()
+            self.pendingFlacSeek = nil
+            self.pendingFlacSeekAt = nil
+            self.preciseSeekPending = false
+            self.commitSeek(landed)
+            self.pushNow(force: true)
+            // 兜底核对：换的途中又拖了、预定位没生效、或这期间歌往前走了一段，
+            // 只要本地文件报的位置和目标差得多，就在本地文件上补一次精确定位
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                guard let self = self, self.streamURL == nil, self.current?.hash == hash else { return }
+                let now = self.av.currentTime().seconds
+                guard !now.isFinite || abs(now - landed) > 0.35 else { return }
+                self.av.seek(to: CMTime(seconds: landed, preferredTimescale: 600),
+                             toleranceBefore: .zero, toleranceAfter: .zero) { _ in }
+            }
         }
-        pushNow(force: true)
+    }
+
+    /// 离线备好一个本地 item：等它就绪，并先跳到目标位置，之后挂上播放器即可直接出声。
+    private func prepareLocalItem(_ u: URL, at position: Double, done: @escaping (AVPlayerItem) -> Void) {
+        let item = makeItem(u)
+        preparedItem = item
+        var tries = 0
+        func attempt() {
+            let ready = item.status == .readyToPlay
+            if !ready && item.status != .failed && tries < 40 {
+                tries += 1
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: attempt)
+                return
+            }
+            guard ready, position > 0 else {
+                done(item)
+                return
+            }
+            item.seek(to: CMTime(seconds: position, preferredTimescale: 600),
+                      toleranceBefore: .zero, toleranceAfter: .zero) { _ in
+                DispatchQueue.main.async { done(item) }
+            }
+        }
+        attempt()
     }
 
     private func commitSeek(_ now: Double) {

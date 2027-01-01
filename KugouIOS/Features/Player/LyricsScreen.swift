@@ -40,6 +40,11 @@ struct PlayerLyricPage: View {
                     onPick: { idx in
                         guard idx >= 0, idx < player.lyric.count else { return }
                         player.seekTo(sec: player.lyric[idx].time)
+                    },
+                    onPlay: { idx in
+                        guard idx >= 0, idx < player.lyric.count else { return }
+                        player.seekTo(sec: player.lyric[idx].time)
+                        if !player.playing { player.toggle() }
                     }
                 )
                 // 上下两端渐隐：行淡出画面时不会硬切
@@ -96,8 +101,11 @@ private struct LyricScrollUIKit: UIViewRepresentable {
     let time: Double
     let style: LyricStyle
     let onPick: (Int) -> Void
+    let onPlay: (Int) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick) }
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPick: onPick, onPlay: onPlay)
+    }
 
     func makeUIView(context: Context) -> UIScrollView {
         let sv = UIScrollView()
@@ -114,6 +122,13 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         c.lines = lines
         c.cur = cur
         c.rawTime = time
+        let bar = BrowseTimelineView(frame: CGRect(x: 0, y: 0, width: 0, height: 44))
+        bar.isHidden = true
+        bar.alpha = 0
+        bar.controlsOnLeft = style.alignIndex == 2
+        bar.onPlay = { [weak c] in c?.playFromBrowsed() }
+        sv.addSubview(bar)
+        c.timelineView = bar
         c.rebuildRows()
         c.follow(cur, animated: false)
         return sv
@@ -122,6 +137,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
     func updateUIView(_ sv: UIScrollView, context: Context) {
         let c = context.coordinator
         c.onPick = onPick
+        c.onPlay = onPlay
         c.rawTime = time
 
         let sig = "\(lines.count)-\(lines.first?.time ?? -1)-\(lines.last?.time ?? -1)"
@@ -159,6 +175,8 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         var cur: Int = -1
         var rawTime: Double = 0
         var onPick: (Int) -> Void = { _ in }
+        /// 标尺上的播放键：跳到某句并开始播放
+        var onPlay: (Int) -> Void = { _ in }
         var style: LyricStyle
 
         var linesSig = ""
@@ -172,7 +190,6 @@ private struct LyricScrollUIKit: UIViewRepresentable {
 
         var rowViews: [UIView] = []
         var labels: [UILabel] = []
-        var timeLabels: [UILabel] = []
         var interludeRow: UIView?
         var interludeDots: [UIView] = []
         private var activeInterlude: InterludeWindow?
@@ -183,8 +200,11 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         var lastWidth: CGFloat = 0
         /// 当前内容总高度（含间奏行占用的额外间距）
         var contentH: CGFloat = 0
-        /// 拖动歌词期间是否展示左侧时间标尺
+        /// 拖动歌词期间是否展示定位标尺
         var rulerVisible = false
+        /// 拖动时停在定位线上的那一句（标尺读数与高亮都跟着它）
+        var browsedIndex = -1
+        var timelineView: BrowseTimelineView?
 
         /// 左右留白，苹果音乐歌词不贴边
         private let inset: CGFloat = 30
@@ -202,8 +222,9 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         private var pad: CGFloat { (scrollView?.bounds.height ?? 320) * anchorRatio }
         private var spacing: CGFloat { CGFloat(style.lineSpacing) }
 
-        init(onPick: @escaping (Int) -> Void) {
+        init(onPick: @escaping (Int) -> Void, onPlay: @escaping (Int) -> Void) {
             self.onPick = onPick
+            self.onPlay = onPlay
             self.style = LyricStyle.shared
         }
 
@@ -238,12 +259,16 @@ private struct LyricScrollUIKit: UIViewRepresentable {
             rowViews.forEach { $0.removeFromSuperview() }
             interludeDots.forEach { $0.layer.removeAllAnimations() }
             interludeRow?.removeFromSuperview()
-            rowViews.removeAll(); labels.removeAll(); timeLabels.removeAll()
+            rowViews.removeAll(); labels.removeAll()
             interludeRow = nil; interludeDots.removeAll()
             activeInterlude = nil
             stopDotsLink()
             rowHeights.removeAll(); rowOffsets.removeAll()
             if !style.showTimeRuler { rulerVisible = false }
+            if !rulerVisible {
+                browsedIndex = -1
+                timelineView?.setVisible(false, animated: false)
+            }
             guard let sv = scrollView else { return }
 
             for i in lines.indices {
@@ -262,18 +287,9 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                 lab.text = lines[i].text
                 row.addSubview(lab)
 
-                let tl = UILabel()
-                tl.font = .monospacedDigitSystemFont(ofSize: 9, weight: .medium)
-                tl.textColor = .white
-                tl.textAlignment = .center
-                tl.text = Self.clockText(lines[i].time)
-                tl.alpha = 0
-                row.addSubview(tl)
-
                 sv.addSubview(row)
                 rowViews.append(row)
                 labels.append(lab)
-                timeLabels.append(tl)
 
             }
 
@@ -295,12 +311,20 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                 interludeRow = dotRow
             }
 
+            if let bar = timelineView {
+                sv.bringSubviewToFront(bar)
+                bar.controlsOnLeft = style.alignIndex == 2
+            }
             linesSig = "\(lines.count)-\(lines.first?.time ?? -1)-\(lines.last?.time ?? -1)"
             styleSig = sig(style)
             layoutRows()
             refreshRows(animated: false)
             refreshInterludes(animated: false)
-            applyRuler(visible: rulerVisible, animated: false)
+            if rulerVisible {
+                updateTimelineFrame()
+                updateBrowsedLine()
+                timelineView?.setVisible(true, animated: false)
+            }
         }
 
         // MARK: 排版
@@ -328,10 +352,6 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                 rowOffsets.append(y)
                 rowViews[i].frame = CGRect(x: 0, y: y, width: width, height: rowHeights[i])
                 labels[i].frame = CGRect(x: inset, y: 0, width: labelWidth, height: rowHeights[i])
-                let timeH: CGFloat = 14
-                let firstLineH = min(rowHeights[i], ceil(CGFloat(style.fontSize) * 1.35))
-                timeLabels[i].frame = CGRect(x: 0, y: max(2, (firstLineH - timeH) / 2),
-                                              width: max(inset - 2, 24), height: timeH)
                 y += rowHeights[i]
 
                 if let active = activeInterlude, active.gap == i,
@@ -361,6 +381,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
             contentH = max(0, y - spacing + pad)
             sv.contentSize = CGSize(width: width, height: contentH)
             lastWidth = width
+            updateTimelineFrame()
         }
 
         // MARK: 样式
@@ -372,11 +393,14 @@ private struct LyricScrollUIKit: UIViewRepresentable {
             let align = alignment
 
             let apply = {
+                // 拖动浏览时，定位线上的那句顶替当前行成为主角（标尺读的就是它的时间）
+                let browsing = self.rulerVisible && self.browsedIndex >= 0 && self.browsedIndex < self.labels.count
+                let focus = browsing ? self.browsedIndex : self.cur
                 for i in self.labels.indices {
                     let lab = self.labels[i]
-                    let d = self.cur < 0 ? 9 : abs(i - self.cur)
-                    let interlude = self.activeInterlude != nil
-                    let active = (i == self.cur) && !interlude
+                    let d = focus < 0 ? 9 : abs(i - focus)
+                    let interlude = self.activeInterlude != nil && !browsing
+                    let active = (i == focus) && !interlude
                     let interludeLine = interlude && (i == self.cur)
                     // 越远离当前行越小越淡，苹果音乐的层次感就靠这个
                     let scale: CGFloat = active ? 1.0 : (d <= 1 ? 0.94 : (d == 2 ? 0.90 : 0.87))
@@ -590,6 +614,11 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            // 标尺挂在定位线上：不管手指还在拖还是惯性滑动，都跟着内容走
+            if rulerVisible {
+                updateTimelineFrame()
+                updateBrowsedLine()
+            }
             guard dragging else { return }
             idleWork?.cancel()   // 滚动还在继续，刷新空闲计时
             startIdle()
@@ -598,14 +627,12 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
             if !decelerate {
                 dragging = false
-                setRuler(false)
                 startIdle()
             }
         }
 
         func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
             dragging = false
-            setRuler(false)
             startIdle()
         }
 
@@ -645,33 +672,202 @@ private struct LyricScrollUIKit: UIViewRepresentable {
             follow(i, animated: true)
         }
 
-        // MARK: 时间标尺
+        /// 标尺上的圆形播放键：跳到定位线上那句并接着放
+        func playFromBrowsed() {
+            let i = browsedIndex
+            guard i >= 0, i < lines.count else { return }
+            idleWork?.cancel()
+            paused = false
+            dragging = false
+            setRuler(false)
+            onPlay(i)
+            followCur = -1
+            follow(i, animated: true)
+        }
+
+        // MARK: 时间标尺（Primuse 式：定位线上的细线 + 时间 + 播放键）
 
         private static func clockText(_ t: Double) -> String {
             let total = max(0, Int(t.rounded(.down)))
-            return String(format: "%02d:%02d", total / 60, total % 60)
+            return String(format: "%d:%02d", total / 60, total % 60)
         }
 
-        private func applyRuler(visible: Bool, animated: Bool) {
-            let show = visible && style.showTimeRuler
-            let apply = {
-                self.timeLabels.forEach { $0.alpha = show ? 0.55 : 0 }
+        /// 标尺始终横在定位线（当前行停靠的那条线）上，不随内容滚走
+        private func updateTimelineFrame() {
+            guard let sv = scrollView, let bar = timelineView else { return }
+            let h = bar.bounds.height > 0 ? bar.bounds.height : 44
+            let y = sv.contentOffset.y + sv.bounds.height * anchorRatio - h / 2
+            bar.frame = CGRect(x: 0, y: y, width: sv.bounds.width, height: h)
+        }
+
+        /// 定位线上离得最近的那句就是标尺读数；换句了才刷新高亮
+        private func updateBrowsedLine() {
+            guard let sv = scrollView, !rowHeights.isEmpty else { return }
+            let anchorY = sv.contentOffset.y + sv.bounds.height * anchorRatio
+            var best = -1
+            var bestD = CGFloat.greatestFiniteMagnitude
+            for i in rowOffsets.indices where i < rowHeights.count {
+                let center = rowOffsets[i] + rowHeights[i] / 2
+                let d = abs(center - anchorY)
+                if d < bestD { bestD = d; best = i }
             }
-            if animated {
-                UIView.animate(withDuration: 0.18, animations: apply)
-            } else {
-                apply()
-            }
+            guard best >= 0, best < lines.count else { return }
+            guard best != browsedIndex else { return }
+            browsedIndex = best
+            timelineView?.setTime(Self.clockText(lines[best].time))
+            timelineView?.bump()          // 换句给一次很轻的触感反馈
+            refreshRows(animated: false)
         }
 
         private func setRuler(_ visible: Bool) {
-            rulerVisible = visible && style.showTimeRuler
-            applyRuler(visible: rulerVisible, animated: true)
+            let show = visible && style.showTimeRuler && !lines.isEmpty
+            guard show != rulerVisible else { return }
+            rulerVisible = show
+            if show {
+                timelineView?.controlsOnLeft = style.alignIndex == 2
+                updateTimelineFrame()
+                browsedIndex = -1
+                updateBrowsedLine()
+                timelineView?.setVisible(true, animated: true)
+                refreshRows(animated: false)
+            } else {
+                browsedIndex = -1
+                timelineView?.setVisible(false, animated: true)
+                refreshRows(animated: true)
+            }
         }
 
         deinit {
             dotLink?.invalidate()
         }
+    }
+}
+
+/// 拖动歌词时横在定位线上的标尺：一根朝歌词一侧淡出的细线，时间和圆形播放键收在对齐方向的另一侧
+/// （歌词靠右时换到左边），尽量不压住正在看的那句。样式参照 Primuse 的 LyricsBrowseTimeline。
+final class BrowseTimelineView: UIView {
+    private let hairline = CAGradientLayer()
+    private let timeLabel = UILabel()
+    private let playButton = TimelinePlayButton(type: .system)
+    private let haptic = UISelectionFeedbackGenerator()
+    var onPlay: (() -> Void)?
+    /// 歌词靠右对齐时，把时间和播放键放到左侧
+    var controlsOnLeft = false { didSet { setNeedsLayout() } }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        backgroundColor = .clear
+        isUserInteractionEnabled = true
+
+        hairline.startPoint = CGPoint(x: 0, y: 0.5)
+        hairline.endPoint = CGPoint(x: 1, y: 0.5)
+        hairline.colors = [UIColor.white.withAlphaComponent(0).cgColor,
+                           UIColor.white.withAlphaComponent(0.30).cgColor,
+                           UIColor.white.withAlphaComponent(0.30).cgColor]
+        hairline.locations = [0, 0.45, 1]
+        layer.addSublayer(hairline)
+
+        timeLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+        timeLabel.textColor = UIColor.white.withAlphaComponent(0.55)
+        timeLabel.textAlignment = .center
+        addSubview(timeLabel)
+
+        playButton.tintColor = UIColor.white.withAlphaComponent(0.92)
+        playButton.setImage(UIImage(systemName: "play.fill",
+                                    withConfiguration: UIImage.SymbolConfiguration(pointSize: 9, weight: .bold)),
+                            for: .normal)
+        playButton.backgroundColor = UIColor.white.withAlphaComponent(0.10)
+        playButton.layer.cornerRadius = 12
+        playButton.layer.borderWidth = 0.5
+        playButton.layer.borderColor = UIColor.white.withAlphaComponent(0.16).cgColor
+        playButton.hitPad = 10
+        playButton.addTarget(self, action: #selector(tapped), for: .touchUpInside)
+        addSubview(playButton)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// 标尺读数：定位线上那句的时间
+    func setTime(_ text: String) {
+        if timeLabel.text != text { timeLabel.text = text }
+    }
+
+    /// 换句时给一下很轻的触感，像标尺在刻度上走了一格
+    func bump() {
+        haptic.selectionChanged()
+        haptic.prepare()
+    }
+
+    func setVisible(_ visible: Bool, animated: Bool) {
+        let apply = {
+            self.alpha = visible ? 1 : 0
+            self.transform = visible ? .identity : CGAffineTransform(scaleX: 0.98, y: 0.98)
+        }
+        if animated {
+            if visible { isHidden = false }
+            UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction],
+                           animations: apply) { _ in
+                if !visible { self.isHidden = true }
+            }
+        } else {
+            apply()
+            isHidden = !visible
+        }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let pad: CGFloat = 18
+        let btn: CGFloat = 24
+        let timeW: CGFloat = 34
+        let gap: CGFloat = 2
+        let midY = bounds.height / 2
+        let left = pad
+        let right = bounds.width - pad
+        let hairH = max(1 / max(UIScreen.main.scale, 1), 0.5)
+
+        var lineX = left
+        var lineW = max(0, right - left)
+        if controlsOnLeft {
+            playButton.frame = CGRect(x: left, y: midY - btn / 2, width: btn, height: btn)
+            timeLabel.frame = CGRect(x: left + btn + gap, y: 0, width: timeW, height: bounds.height)
+            lineX = left + btn + gap + timeW + gap + 10
+            lineW = max(0, right - lineX)
+            hairline.startPoint = CGPoint(x: 1, y: 0.5)
+            hairline.endPoint = CGPoint(x: 0, y: 0.5)
+        } else {
+            playButton.frame = CGRect(x: right - btn, y: midY - btn / 2, width: btn, height: btn)
+            timeLabel.frame = CGRect(x: right - btn - gap - timeW, y: 0, width: timeW, height: bounds.height)
+            let lineEnd = right - btn - gap - timeW - gap - 10
+            lineW = max(0, lineEnd - left)
+            hairline.startPoint = CGPoint(x: 0, y: 0.5)
+            hairline.endPoint = CGPoint(x: 1, y: 0.5)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        hairline.frame = CGRect(x: lineX, y: midY - hairH / 2, width: lineW, height: hairH)
+        CATransaction.commit()
+    }
+
+    /// 只有圆形播放键接事件，标尺其余部分不挡歌词行的点按
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard !isHidden, alpha > 0.05 else { return nil }
+        let p = playButton.convert(point, from: self)
+        return playButton.point(inside: p, with: event) ? playButton : nil
+    }
+
+    @objc private func tapped() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        onPlay?()
+    }
+}
+
+/// 圆形播放键本身只有 24pt，热区外扩到 44pt 好点
+final class TimelinePlayButton: UIButton {
+    var hitPad: CGFloat = 10
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        bounds.insetBy(dx: -hitPad, dy: -hitPad).contains(point)
     }
 }
 
