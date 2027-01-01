@@ -30,6 +30,7 @@ struct PlayerLyricPage: View {
                 LyricScrollUIKit(
                     lines: player.lyric,
                     cur: cur,
+                    time: clock.rawTime,
                     style: style,
                     onPick: { idx in
                         guard idx >= 0, idx < player.lyric.count else { return }
@@ -87,6 +88,7 @@ struct PlayerLyricPage: View {
 private struct LyricScrollUIKit: UIViewRepresentable {
     let lines: [LyricLine]
     let cur: Int
+    let time: Double
     let style: LyricStyle
     let onPick: (Int) -> Void
 
@@ -106,6 +108,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         c.style = style
         c.lines = lines
         c.cur = cur
+        c.rawTime = time
         c.rebuildRows()
         c.follow(cur, animated: false)
         return sv
@@ -114,6 +117,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
     func updateUIView(_ sv: UIScrollView, context: Context) {
         let c = context.coordinator
         c.onPick = onPick
+        c.rawTime = time
 
         let sig = "\(lines.count)-\(lines.first?.time ?? -1)-\(lines.last?.time ?? -1)"
         let needRebuild = c.rowViews.isEmpty || c.rowHeights.isEmpty
@@ -136,6 +140,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
             c.cur = cur
             c.refreshRows(animated: true)
         }
+        c.refreshInterludes(animated: true)
         // 手动浏览期间不跟随；行索引真变了才滚动
         if !c.paused, cur >= 0, cur < c.lines.count, cur != c.followCur {
             c.followCur = cur
@@ -147,6 +152,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         weak var scrollView: UIScrollView?
         var lines: [LyricLine] = []
         var cur: Int = -1
+        var rawTime: Double = 0
         var onPick: (Int) -> Void = { _ in }
         var style: LyricStyle
 
@@ -162,7 +168,9 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         var rowViews: [UIView] = []
         var labels: [UILabel] = []
         var timeLabels: [UILabel] = []
-        var interludeViews: [UILabel] = []
+        var interludeRows: [Int: UIView] = [:]
+        var interludeDots: [Int: [UIView]] = [:]
+        var activeInterlude: Int?
         var rowHeights: [CGFloat] = []
         var rowOffsets: [CGFloat] = []
         /// 上一次排版时的宽度，用来识别首帧与旋转
@@ -176,6 +184,10 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         private let inset: CGFloat = 30
         /// 当前行停在屏幕上 46% 处，略高于正中
         private let anchorRatio: CGFloat = 0.46
+        /// 小于这个间隔不当作间奏
+        private let interludeThreshold: Double = 10
+        private let dotSize: CGFloat = 6
+        private let dotGap: CGFloat = 8
 
         private var pad: CGFloat { (scrollView?.bounds.height ?? 320) * anchorRatio }
         private var spacing: CGFloat { CGFloat(style.lineSpacing) }
@@ -197,13 +209,30 @@ private struct LyricScrollUIKit: UIViewRepresentable {
             }
         }
 
+        private var dotGroupWidth: CGFloat {
+            dotSize * 3 + dotGap * 2
+        }
+
+        private var interludeRowHeight: CGFloat {
+            dotSize + 14
+        }
+
+        private var highlightColor: UIColor {
+            let i = min(max(style.colorIndex, 0), LyricStyle.palette.count - 1)
+            return UIColor(hex: LyricStyle.palette[i].hex)
+        }
+
         // MARK: 构建行视图
 
         func rebuildRows() {
             rowViews.forEach { $0.removeFromSuperview() }
-            interludeViews.forEach { $0.removeFromSuperview() }
+            interludeDots.values.forEach { dots in
+                dots.forEach { $0.layer.removeAllAnimations() }
+            }
+            interludeRows.values.forEach { $0.removeFromSuperview() }
             rowViews.removeAll(); labels.removeAll(); timeLabels.removeAll()
-            interludeViews.removeAll()
+            interludeRows.removeAll(); interludeDots.removeAll()
+            activeInterlude = nil
             rowHeights.removeAll(); rowOffsets.removeAll()
             if !style.showTimeRuler { rulerVisible = false }
             guard let sv = scrollView else { return }
@@ -236,12 +265,34 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                 rowViews.append(row)
                 labels.append(lab)
                 timeLabels.append(tl)
+
+                if style.showInterludes, i + 1 < lines.count {
+                    let gap = lines[i + 1].time - lines[i].time
+                    if gap >= interludeThreshold {
+                        let dotRow = UIView()
+                        dotRow.backgroundColor = .clear
+                        dotRow.isUserInteractionEnabled = false
+                        var dots: [UIView] = []
+                        for _ in 0..<3 {
+                            let dot = UIView()
+                            dot.backgroundColor = UIColor.white.withAlphaComponent(0.55)
+                            dot.layer.cornerRadius = dotSize / 2
+                            dot.alpha = 0.34
+                            dotRow.addSubview(dot)
+                            dots.append(dot)
+                        }
+                        sv.addSubview(dotRow)
+                        interludeRows[i] = dotRow
+                        interludeDots[i] = dots
+                    }
+                }
             }
 
             linesSig = "\(lines.count)-\(lines.first?.time ?? -1)-\(lines.last?.time ?? -1)"
             styleSig = sig(style)
             layoutRows()
             refreshRows(animated: false)
+            refreshInterludes(animated: false)
             applyRuler(visible: rulerVisible, animated: false)
         }
 
@@ -263,11 +314,8 @@ private struct LyricScrollUIKit: UIViewRepresentable {
             let width = sv.bounds.width
             let labelWidth = max(width - inset * 2, 80)
             rowHeights = lines.map { measure($0.text, width: labelWidth) }
-            interludeViews.forEach { $0.removeFromSuperview() }
-            interludeViews.removeAll()
             var y = pad
             rowOffsets = []
-            let markerH: CGFloat = 22
             for i in lines.indices {
                 rowOffsets.append(y)
                 rowViews[i].frame = CGRect(x: 0, y: y, width: width, height: rowHeights[i])
@@ -278,25 +326,25 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                                               width: max(inset - 2, 24), height: timeH)
                 y += rowHeights[i]
 
-                if style.showInterludes, i + 1 < lines.count {
-                    let gap = lines[i + 1].time - lines[i].time
-                    if gap >= 6.0 {
-                        let marker = UILabel()
-                        marker.font = .systemFont(ofSize: 11, weight: .medium)
-                        marker.textColor = UIColor.white.withAlphaComponent(0.55)
-                        marker.backgroundColor = UIColor.white.withAlphaComponent(0.07)
-                        marker.textAlignment = .center
-                        marker.text = "♪ 间奏 " + Self.clockText(gap)
-                        marker.layer.cornerRadius = 10
-                        marker.layer.masksToBounds = true
-                        let markerW: CGFloat = 112
-                        marker.frame = CGRect(x: (width - markerW) / 2,
-                                              y: y + spacing * 0.35,
-                                              width: markerW, height: markerH)
-                        sv.addSubview(marker)
-                        interludeViews.append(marker)
-                        y += markerH + spacing * 0.70
+                if let dotRow = interludeRows[i], let dots = interludeDots[i] {
+                    let rowH = interludeRowHeight
+                    dotRow.frame = CGRect(x: 0, y: y + spacing * 0.30,
+                                          width: width, height: rowH)
+                    let startX: CGFloat
+                    switch style.alignIndex {
+                    case 0:
+                        startX = inset
+                    case 2:
+                        startX = max(inset, width - inset - dotGroupWidth)
+                    default:
+                        startX = (width - dotGroupWidth) / 2
                     }
+                    for (j, dot) in dots.enumerated() {
+                        dot.frame = CGRect(x: startX + CGFloat(j) * (dotSize + dotGap),
+                                           y: (rowH - dotSize) / 2,
+                                           width: dotSize, height: dotSize)
+                    }
+                    y += rowH + spacing * 0.70
                 }
                 y += spacing
             }
@@ -348,6 +396,62 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                 options: [.allowUserInteraction, .beginFromCurrentState],
                 animations: apply
             )
+        }
+
+        // MARK: 间奏三点
+
+        /// 每行歌词只有起始时间；用间隔后段近似“唱完这一行后的间奏”，避免刚出字就闪三点
+        private func currentInterludeGap() -> Int? {
+            guard style.showInterludes, cur >= 0, cur + 1 < lines.count else { return nil }
+            let start = lines[cur].time
+            let end = lines[cur + 1].time
+            let gap = end - start
+            guard gap >= interludeThreshold else { return nil }
+            let lead = min(4.0, gap * 0.4)
+            guard rawTime >= start + lead, rawTime < end else { return nil }
+            return cur
+        }
+
+        func refreshInterludes(animated: Bool) {
+            let gap = currentInterludeGap()
+            guard gap != activeInterlude else { return }
+            activeInterlude = gap
+            let hi = highlightColor
+
+            let apply = {
+                for (idx, dots) in self.interludeDots {
+                    let on = (idx == gap)
+                    for dot in dots {
+                        dot.layer.removeAllAnimations()
+                        dot.backgroundColor = on ? hi : UIColor.white.withAlphaComponent(0.55)
+                        dot.transform = .identity
+                        dot.alpha = on ? 1.0 : 0.34
+                    }
+                }
+            }
+
+            let pulse = {
+                guard let gap = gap, self.activeInterlude == gap,
+                      let dots = self.interludeDots[gap] else { return }
+                for (i, dot) in dots.enumerated() {
+                    dot.alpha = 0.95
+                    UIView.animate(
+                        withDuration: 0.55,
+                        delay: Double(i) * 0.14,
+                        options: [.repeat, .autoreverse, .allowUserInteraction]
+                    ) {
+                        dot.alpha = 0.30
+                        dot.transform = CGAffineTransform(scaleX: 0.78, y: 0.78)
+                    }
+                }
+            }
+
+            guard animated else {
+                apply()
+                pulse()
+                return
+            }
+            UIView.animate(withDuration: 0.2, animations: apply) { _ in pulse() }
         }
 
         // MARK: 跟随
@@ -685,7 +789,7 @@ struct LyricSettingsPanel: View {
                 .padding(.horizontal, 18)
                 .padding(.top, 12)
                 .padding(.bottom, 4)
-            toggleRow("间奏提示点", "歌词间隔较长时显示间奏标记",
+            toggleRow("间奏提示点", "长间奏处显示三点标记，和歌词保持同一对齐",
                       isOn: $style.showInterludes)
             toggleRow("拖动显示时间标尺", "拖动歌词时在左侧显示每行时间",
                       isOn: $style.showTimeRuler)
