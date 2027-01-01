@@ -175,7 +175,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         var timeLabels: [UILabel] = []
         var interludeRow: UIView?
         var interludeDots: [UIView] = []
-        var activeInterlude: InterludeWindow?
+        private var activeInterlude: InterludeWindow?
         var dotLink: CADisplayLink?
         var rowHeights: [CGFloat] = []
         var rowOffsets: [CGFloat] = []
