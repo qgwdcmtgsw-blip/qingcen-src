@@ -224,7 +224,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         }
 
         private var interludeRowHeight: CGFloat {
-            26
+            max(30, CGFloat(style.fontSize) * 1.15)
         }
 
         private var highlightColor: UIColor {
@@ -375,10 +375,20 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                 for i in self.labels.indices {
                     let lab = self.labels[i]
                     let d = self.cur < 0 ? 9 : abs(i - self.cur)
-                    let active = (i == self.cur)
+                    let interlude = self.activeInterlude != nil
+                    let active = (i == self.cur) && !interlude
+                    let interludeLine = interlude && (i == self.cur)
                     // 越远离当前行越小越淡，苹果音乐的层次感就靠这个
                     let scale: CGFloat = active ? 1.0 : (d <= 1 ? 0.94 : (d == 2 ? 0.90 : 0.87))
-                    let alpha: CGFloat = active ? 1.0 : (d <= 1 ? 0.55 : (d == 2 ? 0.36 : 0.22))
+                    let alpha: CGFloat
+                    if active {
+                        alpha = 1.0
+                    } else if interludeLine {
+                        // 间奏三点是独立一行，上一句退成“唱过的”状态，不再占着当前行高亮
+                        alpha = 0.42
+                    } else {
+                        alpha = d <= 1 ? 0.55 : (d == 2 ? 0.36 : 0.22)
+                    }
 
                     lab.font = self.style.uiFont(size: base, weight: active ? .semibold : .regular)
                     lab.textColor = active ? hi : .white
@@ -454,6 +464,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
             if changed {
                 activeInterlude = window
                 layoutRows()
+                refreshRows(animated: animated)
                 if let row = interludeRow {
                     if window == nil {
                         row.isHidden = true
