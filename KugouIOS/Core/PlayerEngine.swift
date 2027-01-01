@@ -26,6 +26,8 @@ struct LyricLine: Identifiable {
     var text: String
     /// 字级时间；LRC 兜底时为 nil，按整行高亮
     var chars: [LyricChar]? = nil
+    /// KRC 行头里的行时长；普通 LRC 为 nil
+    var duration: Double? = nil
 }
 
 /// LRC 解析：一行可带多个时间标签
@@ -56,6 +58,7 @@ func parseKrc(_ raw: String) -> [LyricLine] {
         let ns = trimmed as NSString
         guard let hm = headTag?.firstMatch(in: trimmed, range: NSRange(location: 0, length: ns.length)) else { continue }
         let st = (Double(ns.substring(with: hm.range(at: 1))) ?? 0) / 1000.0
+        let lineDur = (Double(ns.substring(with: hm.range(at: 2))) ?? 0) / 1000.0
         var rest = ns.substring(from: hm.range(at: 0).length)
         var chars: [LyricChar] = []
         var text = ""
@@ -70,7 +73,8 @@ func parseKrc(_ raw: String) -> [LyricLine] {
             rest = rns.substring(from: wm.range(at: 0).length)
         }
         if text.isEmpty { continue }
-        out.append(LyricLine(time: st, text: text, chars: chars))
+        out.append(LyricLine(time: st, text: text, chars: chars,
+                             duration: lineDur > 0 ? lineDur : nil))
     }
     return out.sorted { $0.time < $1.time }
 }
@@ -221,6 +225,23 @@ final class Player: ObservableObject {
         return String(format: "%d:%02d", s / 60, s % 60)
     }
 
+    /// 播放位置插值：每 0.1 秒采到新的真实时间就重新锚定，采样之间只做很短的线性外推。
+    /// 这样 30Hz 的歌词/间奏动画不会因为 10Hz 时钟而一格一格跳，也不会累积漂移。
+    func interpolatedTime() -> Double {
+        guard playing, !seeking, av.timeControlStatus == .playing,
+              let anchor = clockAnchorDate else { return clock.rawTime }
+        let elapsed = Date().timeIntervalSince(anchor)
+        guard elapsed >= 0, elapsed <= 1.0 else { return clock.rawTime }
+        let value = clockAnchorValue + elapsed
+        let total = usableDuration()
+        return total > 0 ? min(value, total) : value
+    }
+
+    private func anchorClock(_ value: Double) {
+        clockAnchorValue = value
+        clockAnchorDate = Date()
+    }
+
     var queueSongs: [Song] { queue }
     var currentIndex: Int { index }
     private let av = AVPlayer()
@@ -247,6 +268,9 @@ final class Player: ObservableObject {
     private var seeking = false
     private var seekToken = 0
     private var seekTimeout: DispatchWorkItem?
+    /// 最近一次从 AVPlayer 采到的真实时间；两个采样点之间用 Date 插值，避免歌词/三点 0.1 秒一格地跳
+    private var clockAnchorDate: Date?
+    private var clockAnchorValue: Double = 0
     /// 当前这首的流地址（无损落盘用）
     private var streamURL: String?
     /// 正在为哪首做无损落盘
@@ -374,6 +398,8 @@ final class Player: ObservableObject {
         clock.progress = 0
         clock.currentTime = 0
         clock.rawTime = 0
+        clockAnchorDate = nil
+        clockAnchorValue = 0
         pendingSeek = nil
         pendingSeekDeadline = nil
         clock.duration = max(song.duration, 0)
@@ -725,6 +751,7 @@ final class Player: ObservableObject {
         }
         clock.rawTime = now
         clock.currentTime = Int(now)
+        anchorClock(now)
     }
 
     private func startTimer() {
@@ -754,6 +781,7 @@ final class Player: ObservableObject {
             self.clock.progress = min(max(now / total, 0), 1)
             self.clock.currentTime = Int(now)
             self.clock.rawTime = now
+            self.anchorClock(now)
             self.clock.duration = Int(max(total, Double(self.current?.duration ?? 0)))
             let isPlaying = self.av.timeControlStatus == .playing
             if isPlaying != self.playing {

@@ -14,8 +14,13 @@ struct PlayerLyricPage: View {
     @ObservedObject var store = Store.shared
     @ObservedObject var style = LyricStyle.shared
 
+    /// 提前一点点切行，抵消滚动弹簧的启动延迟；逐字歌词更紧凑。
+    private var lookahead: Double {
+        player.lyric.contains { !($0.chars?.isEmpty ?? true) } ? 0.10 : 0.25
+    }
+
     private var cur: Int {
-        player.lyric.lastIndex { $0.time <= clock.rawTime } ?? -1
+        player.lyric.lastIndex { $0.time <= clock.rawTime + lookahead } ?? -1
     }
 
     var body: some View {
@@ -168,9 +173,10 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         var rowViews: [UIView] = []
         var labels: [UILabel] = []
         var timeLabels: [UILabel] = []
-        var interludeRows: [Int: UIView] = [:]
-        var interludeDots: [Int: [UIView]] = [:]
-        var activeInterlude: Int?
+        var interludeRow: UIView?
+        var interludeDots: [UIView] = []
+        var activeInterlude: InterludeWindow?
+        var dotLink: CADisplayLink?
         var rowHeights: [CGFloat] = []
         var rowOffsets: [CGFloat] = []
         /// 上一次排版时的宽度，用来识别首帧与旋转
@@ -184,10 +190,14 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         private let inset: CGFloat = 30
         /// 当前行停在屏幕上 46% 处，略高于正中
         private let anchorRatio: CGFloat = 0.46
-        /// 小于这个间隔不当作间奏
-        private let interludeThreshold: Double = 10
-        private let dotSize: CGFloat = 6
-        private let dotGap: CGFloat = 8
+        private let dotSize: CGFloat = 9
+        private let dotGap: CGFloat = 7
+
+        private struct InterludeWindow {
+            let gap: Int
+            let activation: Double
+            let nextStart: Double
+        }
 
         private var pad: CGFloat { (scrollView?.bounds.height ?? 320) * anchorRatio }
         private var spacing: CGFloat { CGFloat(style.lineSpacing) }
@@ -214,7 +224,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         }
 
         private var interludeRowHeight: CGFloat {
-            dotSize + 14
+            26
         }
 
         private var highlightColor: UIColor {
@@ -226,13 +236,12 @@ private struct LyricScrollUIKit: UIViewRepresentable {
 
         func rebuildRows() {
             rowViews.forEach { $0.removeFromSuperview() }
-            interludeDots.values.forEach { dots in
-                dots.forEach { $0.layer.removeAllAnimations() }
-            }
-            interludeRows.values.forEach { $0.removeFromSuperview() }
+            interludeDots.forEach { $0.layer.removeAllAnimations() }
+            interludeRow?.removeFromSuperview()
             rowViews.removeAll(); labels.removeAll(); timeLabels.removeAll()
-            interludeRows.removeAll(); interludeDots.removeAll()
+            interludeRow = nil; interludeDots.removeAll()
             activeInterlude = nil
+            stopDotsLink()
             rowHeights.removeAll(); rowOffsets.removeAll()
             if !style.showTimeRuler { rulerVisible = false }
             guard let sv = scrollView else { return }
@@ -266,26 +275,24 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                 labels.append(lab)
                 timeLabels.append(tl)
 
-                if style.showInterludes, i + 1 < lines.count {
-                    let gap = lines[i + 1].time - lines[i].time
-                    if gap >= interludeThreshold {
-                        let dotRow = UIView()
-                        dotRow.backgroundColor = .clear
-                        dotRow.isUserInteractionEnabled = false
-                        var dots: [UIView] = []
-                        for _ in 0..<3 {
-                            let dot = UIView()
-                            dot.backgroundColor = UIColor.white.withAlphaComponent(0.55)
-                            dot.layer.cornerRadius = dotSize / 2
-                            dot.alpha = 0.34
-                            dotRow.addSubview(dot)
-                            dots.append(dot)
-                        }
-                        sv.addSubview(dotRow)
-                        interludeRows[i] = dotRow
-                        interludeDots[i] = dots
-                    }
+            }
+
+            if style.showInterludes {
+                let dotRow = UIView()
+                dotRow.backgroundColor = .clear
+                dotRow.isUserInteractionEnabled = false
+                dotRow.isHidden = true
+                dotRow.alpha = 0
+                for _ in 0..<3 {
+                    let dot = UIView()
+                    dot.backgroundColor = highlightColor
+                    dot.layer.cornerRadius = dotSize / 2
+                    dot.alpha = 0
+                    dotRow.addSubview(dot)
+                    interludeDots.append(dot)
                 }
+                sv.addSubview(dotRow)
+                interludeRow = dotRow
             }
 
             linesSig = "\(lines.count)-\(lines.first?.time ?? -1)-\(lines.last?.time ?? -1)"
@@ -316,6 +323,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
             rowHeights = lines.map { measure($0.text, width: labelWidth) }
             var y = pad
             rowOffsets = []
+            if activeInterlude == nil { interludeRow?.isHidden = true }
             for i in lines.indices {
                 rowOffsets.append(y)
                 rowViews[i].frame = CGRect(x: 0, y: y, width: width, height: rowHeights[i])
@@ -326,10 +334,12 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                                               width: max(inset - 2, 24), height: timeH)
                 y += rowHeights[i]
 
-                if let dotRow = interludeRows[i], let dots = interludeDots[i] {
+                if let active = activeInterlude, active.gap == i,
+                   let dotRow = interludeRow, !interludeDots.isEmpty {
                     let rowH = interludeRowHeight
                     dotRow.frame = CGRect(x: 0, y: y + spacing * 0.30,
                                           width: width, height: rowH)
+                    dotRow.isHidden = false
                     let startX: CGFloat
                     switch style.alignIndex {
                     case 0:
@@ -339,7 +349,7 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                     default:
                         startX = (width - dotGroupWidth) / 2
                     }
-                    for (j, dot) in dots.enumerated() {
+                    for (j, dot) in interludeDots.enumerated() {
                         dot.frame = CGRect(x: startX + CGFloat(j) * (dotSize + dotGap),
                                            y: (rowH - dotSize) / 2,
                                            width: dotSize, height: dotSize)
@@ -400,58 +410,148 @@ private struct LyricScrollUIKit: UIViewRepresentable {
 
         // MARK: 间奏三点
 
-        /// 每行歌词只有起始时间；用间隔后段近似“唱完这一行后的间奏”，避免刚出字就闪三点
-        private func currentInterludeGap() -> Int? {
+        /// 普通 LRC 只有行首时间：按 Primuse 的做法先估 3.5 秒人声长度，
+        /// 留出 12 秒以上空白才算间奏；KRC 有逐字/行时长时用真实人声结束点，门槛降到 4 秒。
+        private func lineVocalsEnd(_ line: LyricLine) -> Double {
+            if let chars = line.chars,
+               let end = chars.map({ $0.offset + $0.duration }).max(), end > 0 {
+                return line.time + end
+            }
+            if let duration = line.duration, duration > 0 {
+                return line.time + duration
+            }
+            return line.time + 3.5
+        }
+
+        private func interludeLookahead(_ index: Int) -> Double {
+            (lines.indices.contains(index) && !(lines[index].chars?.isEmpty ?? true)) ? 0.10 : 0.25
+        }
+
+        /// 显示时钟用插值时间，30Hz 刷新三点时不会一格一格跳。
+        private func playbackTime() -> Double {
+            let t = Player.shared.interpolatedTime()
+            return t.isFinite ? t : rawTime
+        }
+
+        private func currentInterludeWindow() -> InterludeWindow? {
             guard style.showInterludes, cur >= 0, cur + 1 < lines.count else { return nil }
-            let start = lines[cur].time
-            let end = lines[cur + 1].time
-            let gap = end - start
-            guard gap >= interludeThreshold else { return nil }
-            let lead = min(4.0, gap * 0.4)
-            guard rawTime >= start + lead, rawTime < end else { return nil }
-            return cur
+            let line = lines[cur]
+            let nextStart = lines[cur + 1].time
+            let vocalsEnd = lineVocalsEnd(line)
+            let timed = !(line.chars?.isEmpty ?? true) || (line.duration ?? 0) > 0
+            let minimumGap = timed ? 4.0 : 12.0
+            let activationDelay = timed ? 0.6 : 6.0
+            guard nextStart - vocalsEnd >= minimumGap else { return nil }
+            let activation = vocalsEnd + activationDelay
+            let target = playbackTime() + interludeLookahead(cur)
+            guard target >= activation, target < nextStart else { return nil }
+            return InterludeWindow(gap: cur, activation: activation, nextStart: nextStart)
         }
 
         func refreshInterludes(animated: Bool) {
-            let gap = currentInterludeGap()
-            guard gap != activeInterlude else { return }
-            activeInterlude = gap
-            let hi = highlightColor
-
-            let apply = {
-                for (idx, dots) in self.interludeDots {
-                    let on = (idx == gap)
-                    for dot in dots {
-                        dot.layer.removeAllAnimations()
-                        dot.backgroundColor = on ? hi : UIColor.white.withAlphaComponent(0.55)
-                        dot.transform = .identity
-                        dot.alpha = on ? 1.0 : 0.34
+            let window = currentInterludeWindow()
+            let changed = window?.gap != activeInterlude?.gap
+            if changed {
+                activeInterlude = window
+                layoutRows()
+                if let row = interludeRow {
+                    if window == nil {
+                        row.isHidden = true
+                        row.alpha = 0
+                    } else {
+                        row.isHidden = false
+                        if animated {
+                            row.alpha = 0
+                            UIView.animate(withDuration: 0.22) { row.alpha = 1 }
+                        } else {
+                            row.alpha = 1
+                        }
+                    }
+                }
+                if let window = window {
+                    startDotsLink()
+                    if !paused, !dragging {
+                        followInterlude(window.gap, animated: animated)
+                    }
+                } else {
+                    stopDotsLink()
+                    if !paused, !dragging {
+                        follow(cur, animated: animated)
                     }
                 }
             }
+            applyInterludeDots()
+        }
 
-            let pulse = {
-                guard let gap = gap, self.activeInterlude == gap,
-                      let dots = self.interludeDots[gap] else { return }
-                for (i, dot) in dots.enumerated() {
-                    dot.alpha = 0.95
-                    UIView.animate(
-                        withDuration: 0.55,
-                        delay: Double(i) * 0.14,
-                        options: [.repeat, .autoreverse, .allowUserInteraction]
-                    ) {
-                        dot.alpha = 0.30
-                        dot.transform = CGAffineTransform(scaleX: 0.78, y: 0.78)
-                    }
-                }
-            }
-
-            guard animated else {
-                apply()
-                pulse()
+        private func applyInterludeDots() {
+            guard let row = interludeRow else { return }
+            guard let window = activeInterlude else {
+                row.isHidden = true
                 return
             }
-            UIView.animate(withDuration: 0.2, animations: apply) { _ in pulse() }
+            row.isHidden = false
+            let target = playbackTime() + interludeLookahead(window.gap)
+            let span = window.nextStart - window.activation
+            let progress: Double
+            if span > 0 {
+                progress = min(max((target - window.activation) / span, 0), 1)
+            } else {
+                progress = target >= window.nextStart ? 1 : 0
+            }
+            let secondsUntilNext = max(window.nextStart - target, 0)
+            let pulse = heartbeatScale(secondsUntilNextLine: secondsUntilNext)
+            let p = progress * 3
+
+            for (i, dot) in interludeDots.enumerated() {
+                let level = min(max(p - Double(i), 0), 1)
+                dot.backgroundColor = highlightColor
+                dot.alpha = CGFloat(0.4 + 0.6 * level)
+                let scale = 1.25 * (0.9 + 0.1 * level) * pulse
+                dot.transform = CGAffineTransform(scaleX: scale, y: scale)
+            }
+        }
+
+        /// 下一句开始前 0.8 秒两下心跳，开唱时回到原大小。
+        private func heartbeatScale(secondsUntilNextLine: Double) -> CGFloat {
+            let window: Double = 0.8
+            guard secondsUntilNextLine > 0, secondsUntilNextLine <= window else { return 1 }
+            let u = 1 - secondsUntilNextLine / window
+            func pulse(_ center: Double, _ width: Double) -> Double {
+                let d = (u - center) / width
+                return exp(-d * d)
+            }
+            let beat = 0.16 * pulse(0.30, 0.085) + 0.11 * pulse(0.62, 0.085)
+            let tail = min(max((1 - u) / 0.12, 0), 1)
+            return CGFloat(1 + beat * tail)
+        }
+
+        private func startDotsLink() {
+            guard dotLink == nil else { return }
+            let link = CADisplayLink(target: self, selector: #selector(tickInterludeDots))
+            link.preferredFramesPerSecond = 30
+            link.add(to: .main, forMode: .common)
+            dotLink = link
+        }
+
+        private func stopDotsLink() {
+            dotLink?.invalidate()
+            dotLink = nil
+        }
+
+        @objc private func tickInterludeDots() {
+            guard activeInterlude != nil else {
+                stopDotsLink()
+                return
+            }
+            applyInterludeDots()
+        }
+
+        func followInterlude(_ gap: Int, animated: Bool) {
+            guard let sv = scrollView, let row = interludeRow, !row.isHidden else { return }
+            let rowCenter = row.frame.midY
+            let maxY = max(0, contentHeight() - sv.bounds.height)
+            let y = min(max(0, rowCenter - sv.bounds.height * anchorRatio), maxY)
+            sv.setContentOffset(CGPoint(x: 0, y: y), animated: animated)
         }
 
         // MARK: 跟随
@@ -507,7 +607,11 @@ private struct LyricScrollUIKit: UIViewRepresentable {
                 self.dragging = false
                 self.setRuler(false)
                 self.followCur = -1
-                self.follow(self.cur, animated: true)
+                if let window = self.activeInterlude {
+                    self.followInterlude(window.gap, animated: true)
+                } else {
+                    self.follow(self.cur, animated: true)
+                }
             }
             idleWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
@@ -552,6 +656,10 @@ private struct LyricScrollUIKit: UIViewRepresentable {
         private func setRuler(_ visible: Bool) {
             rulerVisible = visible && style.showTimeRuler
             applyRuler(visible: rulerVisible, animated: true)
+        }
+
+        deinit {
+            dotLink?.invalidate()
         }
     }
 }
