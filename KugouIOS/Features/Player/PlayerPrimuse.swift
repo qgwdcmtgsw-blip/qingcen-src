@@ -40,9 +40,11 @@ struct PlayerPrimuseView: View {
         let win = scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
         let b = win?.bounds.size ?? UIScreen.main.bounds.size
         let ins = win?.safeAreaInsets ?? UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
+        // 拿不到安全区时按全面屏 / 非全面屏兜底
+        let full = b.height >= 812
         return (max(b.width, 200), max(b.height, 320),
-                ins.top > 0 ? ins.top : 47,
-                ins.bottom > 0 ? ins.bottom : 34)
+                ins.top > 0 ? ins.top : (full ? 47 : 20),
+                ins.bottom > 0 ? ins.bottom : (full ? 34 : 0))
     }
 
     var body: some View {
