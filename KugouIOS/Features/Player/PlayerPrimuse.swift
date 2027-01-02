@@ -33,61 +33,41 @@ struct PlayerPrimuseView: View {
     private var total: Double { Double(max(clock.duration, 1)) }
     private var shownTime: Int { scrubbing ? Int(draft * total) : clock.currentTime }
 
+    /// 屏幕尺寸与安全区：与经典播放页一致，整页按窗口实际大小固定，不用 GeometryReader
+    /// （GeometryReader 会吃满父层给出的尺寸，一旦父层或背景被撑大，整页就跟着变宽）
+    private static var win: (w: CGFloat, h: CGFloat, top: CGFloat, bottom: CGFloat) {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let win = scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
+        let b = win?.bounds.size ?? UIScreen.main.bounds.size
+        let ins = win?.safeAreaInsets ?? UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
+        return (max(b.width, 200), max(b.height, 320),
+                ins.top > 0 ? ins.top : 47,
+                ins.bottom > 0 ? ins.bottom : 34)
+    }
+
     var body: some View {
-        GeometryReader { geo in
-            ZStack {
-                backdrop
-                VStack(spacing: 0) {
-                    topBar
-                    ZStack {
-                        if face == 0 {
-                            coverFace(geo: geo).transition(.opacity)
-                        } else {
-                            lyricFace.transition(.opacity)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    bottom
-                }
-                .padding(.horizontal, 18)
-                .padding(.top, 6)
-                .padding(.bottom, 8)
+        let g = Self.win
+        ZStack(alignment: .top) {
+            // 背景单独一层，固定成屏幕大小，不参与内容布局
+            backdrop
+                .frame(width: g.w, height: g.h)
 
-                // 队列 / 歌词设置沿用经典版的底部浮层
-                ZStack(alignment: .bottom) {
-                    if player.showQueue {
-                        Color.black.opacity(0.45)
-                            .transition(.opacity)
-                            .onTapGesture { player.showQueue = false }
-                    }
-                    if player.showQueue {
-                        QueuePanel(light: false, onClose: { player.showQueue = false })
-                            .frame(height: geo.size.height * 0.68)
-                            .clipShape(TopRoundedShape(radius: 20))
-                            .transition(.move(edge: .bottom))
-                    }
-                }
-                .allowsHitTesting(player.showQueue)
-
-                ZStack(alignment: .bottom) {
-                    if player.showLyricSettings {
-                        Color.black.opacity(0.35)
-                            .transition(.opacity)
-                            .onTapGesture { player.showLyricSettings = false }
-                    }
-                    if player.showLyricSettings {
-                        LyricSettingsPanel()
-                            .transition(.move(edge: .bottom))
-                    }
-                }
-                .frame(height: geo.size.height, alignment: .bottom)
-                .allowsHitTesting(player.showLyricSettings)
+            VStack(spacing: 0) {
+                topBar
+                faceArea
+                bottom
             }
-            .frame(width: geo.size.width, height: geo.size.height)
-            .offset(y: pull)
-            .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showQueue)
-            .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showLyricSettings)
+            .padding(.horizontal, 16)
+            .padding(.top, g.top)
+            .padding(.bottom, g.bottom + 4)
+            .frame(width: g.w, height: g.h, alignment: .top)
+
+            bottomOverlays
+                .frame(width: g.w, height: g.h, alignment: .bottom)
         }
+        .frame(width: g.w, height: g.h)
+        .clipped()
+        .offset(y: pull)
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showMore) { moreSheet }
@@ -102,22 +82,54 @@ struct PlayerPrimuseView: View {
         .onChange(of: player.current?.hash) { _ in loadArt() }
     }
 
+    // MARK: 队列 / 歌词设置浮层
+
+    private var bottomOverlays: some View {
+        ZStack(alignment: .bottom) {
+            if player.showQueue {
+                Color.black.opacity(0.45)
+                    .transition(.opacity)
+                    .onTapGesture { player.showQueue = false }
+                QueuePanel(light: false, onClose: { player.showQueue = false })
+                    .frame(height: Self.win.h * 0.68)
+                    .clipShape(TopRoundedShape(radius: 20))
+                    .transition(.move(edge: .bottom))
+            }
+            if player.showLyricSettings {
+                Color.black.opacity(0.35)
+                    .transition(.opacity)
+                    .onTapGesture { player.showLyricSettings = false }
+                LyricSettingsPanel()
+                    .transition(.move(edge: .bottom))
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        .allowsHitTesting(player.showQueue || player.showLyricSettings)
+        .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showQueue)
+        .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showLyricSettings)
+    }
+
     // MARK: 背景
 
     private var backdrop: some View {
-        ZStack {
+        let g = Self.win
+        return ZStack {
             LinearGradient(colors: [tintTop, tintTop.opacity(0.55), tintBottom],
                            startPoint: .top, endPoint: .bottom)
             if let img = art {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFill()
-                    .blur(radius: face == 0 ? 55 : 70)
-                    .overlay(Color.black.opacity(face == 0 ? 0.16 : 0.34))
-                    .scaleEffect(1.35)
+                    // 关键：把模糊封面钉死在屏幕大小里，否则 scaledToFill 会把布局撑宽
+                    .frame(width: g.w, height: g.h)
+                    .clipped()
+                    .blur(radius: face == 0 ? 40 : 55)
+                    .overlay(Color.black.opacity(face == 0 ? 0.18 : 0.36))
+                    .clipped()
             }
         }
-        .ignoresSafeArea()
+        .frame(width: g.w, height: g.h)
+        .clipped()
     }
 
     // MARK: 顶栏
@@ -176,11 +188,29 @@ struct PlayerPrimuseView: View {
 
     // MARK: 封面面
 
-    private func coverFace(geo: GeometryProxy) -> some View {
-        let size = min(geo.size.width - 40, geo.size.height * 0.52)
-        return VStack(spacing: 12) {
+    private var faceArea: some View {
+        ZStack {
+            if face == 0 {
+                coverFace.transition(.opacity)
+            } else {
+                lyricFace.transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+    }
+
+    private var artSize: CGFloat {
+        let g = Self.win
+        let w = g.w - 32 - 24
+        let h = g.h - g.top - g.bottom - 260
+        return max(min(w, max(h, 160)), 140)
+    }
+
+    private var coverFace: some View {
+        VStack(spacing: 12) {
             Spacer(minLength: 0)
-            artwork(size: max(size, 150))
+            artwork(size: artSize)
             lyricPeek
             pageDots
             Spacer(minLength: 0)
@@ -315,6 +345,7 @@ struct PlayerPrimuseView: View {
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundColor(.white)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 HStack(spacing: 5) {
                     Text(song?.singer ?? "—")
                         .font(.system(size: 12.5))
@@ -327,6 +358,7 @@ struct PlayerPrimuseView: View {
                     }
                 }
             }
+            .layoutPriority(1)
             Spacer(minLength: 0)
             Button {
                 if let s = song { store.toggleFav(s.hash) }
