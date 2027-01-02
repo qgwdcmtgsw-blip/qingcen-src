@@ -27,6 +27,10 @@ struct PlayerPrimuseView: View {
     @State private var showRemaining = false
     @State private var swipeX: CGFloat = 0
     @State private var pull: CGFloat = 0
+    /// 黑胶唱片模式（封面面换成旋转的唱片）
+    @State private var vinyl = false
+    /// 歌词海报（渲染成图片后走系统分享）
+    @State private var posterItem: PosterItem?
 
     private var song: Song? { player.current }
     private var liked: Bool { song.map { store.isFav($0.hash) } ?? false }
@@ -75,10 +79,14 @@ struct PlayerPrimuseView: View {
         .sheet(isPresented: $showMore) { moreSheet }
         .sheet(isPresented: $showTimer) { timerSheet }
         .sheet(isPresented: $showSpeed) { speedSheet }
+        .sheet(item: $posterItem) { item in
+            ShareSheet(items: [item.image])
+        }
         .fullScreenCover(isPresented: $player.showRelated) { PlayerRelatedView(art: art) }
         .fullScreenCover(isPresented: $player.showComments) {
             CommentsView(target: .music(song?.albumAudioId ?? ""),
-                         onClose: { player.showComments = false })
+                         onClose: { player.showComments = false },
+                         light: AppTheme.isLight)
         }
         .onAppear { loadArt() }
         .onChange(of: player.current?.hash) { _ in loadArt() }
@@ -92,7 +100,7 @@ struct PlayerPrimuseView: View {
                 Color.black.opacity(0.45)
                     .transition(.opacity)
                     .onTapGesture { player.showQueue = false }
-                QueuePanel(light: false, onClose: { player.showQueue = false })
+                QueuePanel(light: AppTheme.isLight, onClose: { player.showQueue = false })
                     .frame(height: Self.win.h * 0.68)
                     .clipShape(TopRoundedShape(radius: 20))
                     .transition(.move(edge: .bottom))
@@ -101,7 +109,7 @@ struct PlayerPrimuseView: View {
                 Color.black.opacity(0.35)
                     .transition(.opacity)
                     .onTapGesture { player.showLyricSettings = false }
-                LyricSettingsPanel()
+                LyricSettingsPanel(light: AppTheme.isLight)
                     .transition(.move(edge: .bottom))
             }
         }
@@ -116,8 +124,11 @@ struct PlayerPrimuseView: View {
     private var backdrop: some View {
         let g = Self.win
         return ZStack {
+            // 不透明底：否则中间那段半透明渐变会把下面的页面透出来
+            Color(hex: 0x08090C)
             LinearGradient(colors: [tintTop, tintTop.opacity(0.55), tintBottom],
                            startPoint: .top, endPoint: .bottom)
+                .opacity(0.96)
             if let img = art {
                 Image(uiImage: img)
                     .resizable()
@@ -209,10 +220,97 @@ struct PlayerPrimuseView: View {
         return max(min(w, max(h, 160)), 140)
     }
 
+    /// 黑胶唱片：封面当盘芯，跟着播放进度转，暂停就停在原地
+    private func vinylDisc() -> some View {
+        let size = artSize
+        return ZStack {
+            Circle()
+                .fill(AngularGradient(gradient: Gradient(colors: [
+                    Color(hex: 0x14171C), Color(hex: 0x24282F), Color(hex: 0x0E1013),
+                    Color(hex: 0x1E2229), Color(hex: 0x14171C)
+                ]), center: .center))
+            ForEach(0..<4, id: \.self) { i in
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.05), lineWidth: 1)
+                    .padding(CGFloat(i + 1) * size * 0.045)
+            }
+            if let img = art {
+                Image(uiImage: img)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(width: size * 0.56, height: size * 0.56)
+                    .clipShape(Circle())
+            } else {
+                Circle()
+                    .fill(Color.white.opacity(0.08))
+                    .frame(width: size * 0.56, height: size * 0.56)
+                    .overlay(
+                        Image(systemName: "music.note")
+                            .font(.system(size: size * 0.12))
+                            .foregroundColor(.white.opacity(0.3))
+                    )
+            }
+            Circle()
+                .fill(Color(hex: 0x07080A))
+                .frame(width: size * 0.03, height: size * 0.03)
+        }
+        .frame(width: size, height: size)
+        .rotationEffect(.degrees(clock.rawTime * 24))
+        .animation(.linear(duration: 0.3), value: clock.rawTime)
+        .shadow(color: .black.opacity(0.5), radius: 26, x: 0, y: 16)
+        .overlay(alignment: .topTrailing) { tonearm(size: size) }
+        .contentShape(Circle())
+        .onTapGesture {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) { face = 1 }
+        }
+    }
+
+    /// 唱臂：摆在唱片右上角，不跟着转
+    private func tonearm(size: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            Circle()
+                .fill(Color.white.opacity(0.24))
+                .frame(width: 10, height: 10)
+            Capsule()
+                .fill(LinearGradient(colors: [Color.white.opacity(0.44), Color.white.opacity(0.14)],
+                                     startPoint: .top, endPoint: .bottom))
+                .frame(width: 4, height: size * 0.36)
+        }
+        .rotationEffect(.degrees(-20), anchor: .top)
+        .offset(x: -size * 0.04, y: -size * 0.05)
+    }
+
+    /// 把当前这几句歌词画成一张分享图
+    private func makePoster() -> UIImage? {
+        guard let s = song else { return nil }
+        var lines: [(String, Bool)] = []
+        let idx = player.lyric.lastIndex { $0.time <= clock.rawTime + LyricStyle.shared.offset } ?? -1
+        if !player.lyric.isEmpty {
+            let start = max(0, min(idx, player.lyric.count) - 1)
+            let end = min(player.lyric.count, start + 4)
+            if start < end {
+                for i in start..<end {
+                    let t = player.lyric[i].text.trimmingCharacters(in: .whitespaces)
+                    if t.isEmpty { continue }
+                    lines.append((t, i == idx))
+                }
+            }
+        }
+        if lines.isEmpty { lines = [(s.name, true)] }
+        let view = LyricPosterView(art: art, name: s.name, singer: s.singer, lines: lines)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 3
+        return renderer.uiImage
+    }
+
     private var coverFace: some View {
         VStack(spacing: 12) {
             Spacer(minLength: 0)
-            artwork(size: artSize)
+            if vinyl {
+                vinylDisc()
+            } else {
+                artwork(size: artSize)
+            }
             lyricPeek
             pageDots
             Spacer(minLength: 0)
@@ -299,7 +397,7 @@ struct PlayerPrimuseView: View {
     private var peekLines: [String] {
         guard !player.lyric.isEmpty else { return [] }
         let t = clock.rawTime
-        let i = player.lyric.lastIndex { $0.time <= t } ?? 0
+        let i = player.lyric.lastIndex { $0.time <= t + LyricStyle.shared.offset } ?? 0
         var out: [String] = []
         if i < player.lyric.count { out.append(player.lyric[i].text) }
         if i + 1 < player.lyric.count { out.append(player.lyric[i + 1].text) }
@@ -541,6 +639,21 @@ struct PlayerPrimuseView: View {
                         }
                     }
                 }
+                Section("界面") {
+                    Toggle(isOn: $vinyl) {
+                        Label("黑胶唱片", systemImage: "opticaldisc")
+                    }
+                    Button {
+                        if let img = makePoster() {
+                            showMore = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                posterItem = PosterItem(image: img)
+                            }
+                        }
+                    } label: {
+                        Label("歌词海报", systemImage: "photo.on.rectangle.angled")
+                    }
+                }
                 Section("播放设置") {
                     Button { showMore = false; showSpeed = true } label: {
                         Label("倍速 · \(speedText(store.playbackSpeed))", systemImage: "speedometer")
@@ -689,5 +802,83 @@ struct PlayerPrimuseView: View {
         return Color(red: Double(px[0]) / 255 * k,
                      green: Double(px[1]) / 255 * k,
                      blue: Double(px[2]) / 255 * k)
+    }
+}
+
+// MARK: - 歌词海报
+
+/// 分享图用的包装（sheet(item:) 需要 Identifiable）
+struct PosterItem: Identifiable {
+    let id = UUID()
+    let image: UIImage
+}
+
+/// 系统分享面板
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+/// 歌词海报：模糊封面打底 + 几句歌词 + 歌名署名
+struct LyricPosterView: View {
+    let art: UIImage?
+    let name: String
+    let singer: String
+    let lines: [(String, Bool)]
+
+    var body: some View {
+        ZStack {
+            Color(hex: 0x0E1013)
+            if let img = art {
+                Image(uiImage: img)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 360, height: 480)
+                    .clipped()
+                    .blur(radius: 30)
+                    .opacity(0.62)
+            }
+            LinearGradient(colors: [Color.black.opacity(0.12), Color.black.opacity(0.72)],
+                           startPoint: .top, endPoint: .bottom)
+
+            VStack(alignment: .leading, spacing: 14) {
+                Spacer(minLength: 0)
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, item in
+                    Text(item.0)
+                        .font(.system(size: item.1 ? 21 : 16, weight: item.1 ? .semibold : .regular))
+                        .foregroundColor(item.1 ? Color.white : Color.white.opacity(0.5))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 10) {
+                    if let img = art {
+                        Image(uiImage: img)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: 38, height: 38)
+                            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(name)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                        Text(singer)
+                            .font(.system(size: 11))
+                            .foregroundColor(.white.opacity(0.55))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    Text("青岑音乐")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.white.opacity(0.45))
+                }
+            }
+            .padding(26)
+        }
+        .frame(width: 360, height: 480)
     }
 }

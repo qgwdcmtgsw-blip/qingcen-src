@@ -51,29 +51,26 @@ struct CommentsView: View {
 
     // MARK: 配色
 
+    /// 从深色播放页推出来时环境是强制深色，所以这里自己算一次亮 / 暗
+    private var isLight: Bool { light ?? AppTheme.isLight }
+
     private var bg: Color {
-        if let l = light { return l ? Color(hex: 0xF7F8FA) : Color(hex: 0x0E1013) }
-        return T.bg
+        isLight ? Color(hex: 0xF7F8FA) : Color(hex: 0x0E1013)
     }
     private var txt: Color {
-        if let l = light { return l ? Color(hex: 0x121620) : Color(hex: 0xF2F4F8) }
-        return T.text
+        isLight ? Color(hex: 0x121620) : Color(hex: 0xF2F4F8)
     }
     private var dim: Color {
-        if let l = light { return l ? Color(hex: 0x4B5566) : Color(hex: 0xB4BDCC) }
-        return T.dim
+        isLight ? Color(hex: 0x4B5566) : Color(hex: 0xB4BDCC)
     }
     private var sub: Color {
-        if let l = light { return l ? Color(hex: 0x8A93A6) : Color(hex: 0x7C8798) }
-        return T.sub
+        isLight ? Color(hex: 0x8A93A6) : Color(hex: 0x7C8798)
     }
     private var fill: Color {
-        if let l = light { return l ? Color(hex: 0xEFF2F6) : Color(hex: 0x232932) }
-        return T.fill
+        isLight ? Color(hex: 0xEFF2F6) : Color(hex: 0x232932)
     }
     private var line: Color {
-        if let l = light { return l ? Color(hex: 0xEDF0F4) : Color(hex: 0x222833) }
-        return T.line
+        isLight ? Color(hex: 0xEDF0F4) : Color(hex: 0x222833)
     }
 
     private var shown: [CommentItem] {
@@ -107,6 +104,7 @@ struct CommentsView: View {
             inputBar
         }
         .background(bg.ignoresSafeArea())
+        .preferredColorScheme(isLight ? .light : .dark)
         .onAppear { if !loaded { load(reset: true) } }
         .fullScreenCover(isPresented: $showPreview) {
             ImagePreview(list: previewList, index: $previewIndex)

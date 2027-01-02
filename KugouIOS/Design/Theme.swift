@@ -67,6 +67,21 @@ enum T {
     }
 }
 
+/// 当前 App 主题：播放页等强制深色的页面里，浮层要按这个自己算亮 / 暗
+enum AppTheme {
+    /// 亮色为 true
+    static var isLight: Bool {
+        switch Store.shared.theme {
+        case "light": return true
+        case "dark": return false
+        default:
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            let win = scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
+            return (win?.traitCollection.userInterfaceStyle ?? .light) != .dark
+        }
+    }
+}
+
 extension Color {
     init(hex: UInt32) { self.init(uiColor: UIColor(hex: hex)) }
 }

@@ -22,7 +22,7 @@ struct PlayerLyricPage: View {
     }
 
     private var cur: Int {
-        player.lyric.lastIndex { $0.time <= clock.rawTime + lookahead } ?? -1
+        player.lyric.lastIndex { $0.time <= clock.rawTime + lookahead + LyricStyle.shared.offset } ?? -1
     }
 
     var body: some View {
@@ -37,7 +37,7 @@ struct PlayerLyricPage: View {
                 LyricScrollUIKit(
                     lines: player.lyric,
                     cur: cur,
-                    time: clock.rawTime,
+                    time: clock.rawTime + LyricStyle.shared.offset,
                     style: style,
                     onPick: { idx in
                         guard idx >= 0, idx < player.lyric.count else { return }
@@ -882,6 +882,17 @@ struct LyricSettingsPanel: View {
     @State private var importError = ""
     @State private var showImportError = false
 
+    /// 跟随 App 主题（这页浮在深色播放页上，环境是强制深色，得自己算一次）
+    var light: Bool = AppTheme.isLight
+
+    private var panelBg: Color { light ? Color(hex: 0xFFFFFF) : Color(hex: 0x16191F) }
+    private var txt: Color { light ? Color(hex: 0x121620) : Color(hex: 0xF2F4F8) }
+    private var dim: Color { light ? Color(hex: 0x4B5566) : Color(hex: 0xB4BDCC) }
+    private var sub: Color { light ? Color(hex: 0x8A93A6) : Color(hex: 0x8A93A6) }
+    private var chip: Color { light ? Color(hex: 0xEDF0F4) : chip }
+    private var previewBg: Color { light ? Color(hex: 0xF3F5F9) : previewBg }
+    private var hair: Color { light ? Color(hex: 0xE7EBF1) : hair }
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -891,6 +902,7 @@ struct LyricSettingsPanel: View {
                     fontSection
                     sliderRow("字号", value: $style.fontSize, range: 18...36)
                     sliderRow("行距", value: $style.lineSpacing, range: 0...30)
+                    offsetRow
                     colorRow
                     alignRow
                     toggleSection
@@ -900,7 +912,7 @@ struct LyricSettingsPanel: View {
         }
         .frame(maxHeight: UIScreen.main.bounds.height * 0.76)
         .padding(.bottom, 18)
-        .background(Color(hex: 0x16191F),
+        .background(panelBg,
                     in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .padding(.horizontal, 10)
         .padding(.bottom, 6)
@@ -928,14 +940,14 @@ struct LyricSettingsPanel: View {
         HStack {
             Text("歌词设置")
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(.white)
+                .foregroundColor(txt)
             Spacer()
             Button { Player.shared.showLyricSettings = false } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.72))
+                    .foregroundColor(txt)
                     .frame(width: 30, height: 30)
-                    .background(Color.white.opacity(0.10), in: Circle())
+                    .background(chip, in: Circle())
             }
             .buttonStyle(.plain)
         }
@@ -951,13 +963,13 @@ struct LyricSettingsPanel: View {
                 .foregroundColor(style.highlight)
             Text("漂流瓶写着 你别走好不好")
                 .font(style.swiftFont(size: CGFloat(style.fontSize) * 0.94))
-                .foregroundColor(.white.opacity(0.55))
+                .foregroundColor(dim)
         }
         .multilineTextAlignment(style.textAlignment)
         .frame(maxWidth: .infinity, alignment: style.frameAlign)
         .padding(.horizontal, 22)
         .padding(.vertical, 14)
-        .background(Color.white.opacity(0.06),
+        .background(previewBg,
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .padding(.horizontal, 16)
         .padding(.bottom, 4)
@@ -968,14 +980,32 @@ struct LyricSettingsPanel: View {
         HStack(spacing: 10) {
             Text(title)
                 .font(.system(size: 13))
-                .foregroundColor(.white.opacity(0.70))
+                .foregroundColor(txt)
                 .frame(width: 34, alignment: .leading)
             Slider(value: value, in: range, step: 1)
                 .tint(T.accent)
             Text("\(Int(value.wrappedValue))")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(.white.opacity(0.78))
+                .foregroundColor(txt)
                 .frame(width: 30, alignment: .trailing)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 2)
+    }
+
+    /// 歌词整体对轴微调（老歌 LRC 偏了能手动调）
+    private var offsetRow: some View {
+        HStack(spacing: 10) {
+            Text("偏移")
+                .font(.system(size: 13))
+                .foregroundColor(dim)
+                .frame(width: 34, alignment: .leading)
+            Slider(value: $style.offset, in: -1...1, step: 0.1)
+                .tint(T.accent)
+            Text(String(format: "%+.1fs", style.offset))
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(dim)
+                .frame(width: 46, alignment: .trailing)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 2)
@@ -985,7 +1015,7 @@ struct LyricSettingsPanel: View {
         HStack(spacing: 12) {
             Text("高亮")
                 .font(.system(size: 13))
-                .foregroundColor(.white.opacity(0.70))
+                .foregroundColor(txt)
                 .frame(width: 34, alignment: .leading)
             ForEach(LyricStyle.palette.indices, id: \.self) { i in
                 Button { style.colorIndex = i } label: {
@@ -993,7 +1023,7 @@ struct LyricSettingsPanel: View {
                         .fill(Color(hex: LyricStyle.palette[i].hex))
                         .frame(width: 26, height: 26)
                         .overlay(
-                            Circle().stroke(Color.white.opacity(style.colorIndex == i ? 0.95 : 0),
+                            Circle().stroke(txt.opacity(style.colorIndex == i ? 0.9 : 0),
                                             lineWidth: 2)
                         )
                 }
@@ -1010,17 +1040,17 @@ struct LyricSettingsPanel: View {
         return HStack(spacing: 10) {
             Text("对齐")
                 .font(.system(size: 13))
-                .foregroundColor(.white.opacity(0.70))
+                .foregroundColor(txt)
                 .frame(width: 34, alignment: .leading)
             ForEach(0..<titles.count, id: \.self) { i in
                 Button { style.alignIndex = i } label: {
                     Text(titles[i])
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(style.alignIndex == i
-                                         ? Color(hex: 0x0E1013) : .white.opacity(0.80))
+                                         ? Color(hex: 0x0E1013) : txt)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
-                        .background(style.alignIndex == i ? T.accent : Color.white.opacity(0.10),
+                        .background(style.alignIndex == i ? T.accent : chip,
                                     in: Capsule())
                 }
                 .buttonStyle(.plain)
@@ -1037,7 +1067,7 @@ struct LyricSettingsPanel: View {
             HStack {
                 Text("字体")
                     .font(.system(size: 13))
-                    .foregroundColor(.white.opacity(0.70))
+                    .foregroundColor(txt)
                 Spacer()
                 Button { showImporter = true } label: {
                     HStack(spacing: 4) {
@@ -1071,13 +1101,13 @@ struct LyricSettingsPanel: View {
                                 }
                             }
                             .foregroundColor(selected
-                                             ? Color(hex: 0x0E1013) : .white.opacity(0.82))
+                                             ? Color(hex: 0x0E1013) : txt)
                             .padding(.horizontal, 13)
                             .padding(.vertical, 8)
-                            .background(selected ? T.accent : Color.white.opacity(0.08),
+                            .background(selected ? T.accent : chip,
                                         in: Capsule())
                             .overlay(Capsule().stroke(
-                                Color.white.opacity(selected ? 0 : 0.10), lineWidth: 1))
+                                chip, lineWidth: 1))
                         }
                         .buttonStyle(.plain)
                     }
@@ -1101,7 +1131,7 @@ struct LyricSettingsPanel: View {
     private var toggleSection: some View {
         VStack(spacing: 0) {
             Rectangle()
-                .fill(Color.white.opacity(0.07))
+                .fill(hair)
                 .frame(height: 1)
                 .padding(.horizontal, 18)
                 .padding(.top, 12)
@@ -1119,10 +1149,10 @@ struct LyricSettingsPanel: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.white.opacity(0.88))
+                    .foregroundColor(txt)
                 Text(subtitle)
                     .font(.system(size: 11))
-                    .foregroundColor(.white.opacity(0.42))
+                    .foregroundColor(sub)
             }
         }
         .toggleStyle(SwitchToggleStyle(tint: T.accent))

@@ -528,14 +528,14 @@ struct SettingsView: View {
     private var playerStyleCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             sectionLabel("播放页")
-            KSegmented(labels: ["经典", "Primuse 式"],
+            KSegmented(labels: ["经典", "概念"],
                        tags: ["classic", "primuse"],
                        selection: $playerStyle)
                 .onChange(of: playerStyle) { v in
                     guard v != store.playerStyle else { return }
                     store.playerStyle = v
                 }
-            Text("两种风格的播放能力一致：封面 / 歌词双面、进度拖动、收藏、评论、队列、音质、定时、歌词设置都能用。Primuse 式另有快进快退 15 秒、倍速和独立的随机 / 循环键。")
+            Text("两种风格的播放能力一致：封面 / 歌词双面、进度拖动、收藏、评论、队列、音质、定时、歌词设置都能用。概念版另有黑胶唱片、歌词海报、快进快退 15 秒、倍速和独立的随机 / 循环键。")
                 .font(.system(size: 10))
                 .foregroundColor(T.sub)
                 .fixedSize(horizontal: false, vertical: true)

@@ -59,7 +59,7 @@ struct PlayerRelatedView: View {
                         } else {
                             Text("还没在放歌")
                                 .font(.system(size: 13))
-                                .foregroundColor(.white.opacity(0.5))
+                                .foregroundColor(T.dim)
                                 .padding(.top, 60)
                         }
                     }
@@ -73,8 +73,8 @@ struct PlayerRelatedView: View {
         }
         .frame(width: w, height: h)
         .ignoresSafeArea()
-        .background(Color(hex: 0x0C0E12))
-        .preferredColorScheme(.dark)
+        .background(T.bg)
+        .preferredColorScheme(AppTheme.isLight ? .light : .dark)
         .fullScreenCover(item: $mvTarget) { mv in
             // MvView 用 .kNav 统一导航栏，必须套一层 NavigationView，
             // 否则全屏 cover 里没有导航栏，也就没有返回按钮
@@ -90,15 +90,15 @@ struct PlayerRelatedView: View {
     /// 封面糊底 + 深色罩，跟播放页同一套色系
     private var background: some View {
         ZStack {
-            Color(hex: 0x0C0E12)
+            T.bg
             if let ui = art {
                 Image(uiImage: ui)
                     .resizable()
                     .scaledToFill()
                     .blur(radius: 45)
-                    .overlay(Color(hex: 0x0C0E12).opacity(0.74))
+                    .overlay(T.bg.opacity(0.80))
             } else {
-                LinearGradient(colors: [Color(hex: 0x1C2530), Color(hex: 0x120F14)],
+                LinearGradient(colors: [T.cardSoft, T.bg],
                                startPoint: .top, endPoint: .bottom)
             }
         }
@@ -109,13 +109,13 @@ struct PlayerRelatedView: View {
         ZStack {
             Text("歌曲相关")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundColor(.white)
+                .foregroundColor(T.text)
 
             HStack {
                 Button { dismiss() } label: {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white)
+                        .foregroundColor(T.text)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -144,13 +144,13 @@ struct PlayerRelatedView: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(s.name)
                 .font(.system(size: 20, weight: .bold))
-                .foregroundColor(.white)
+                .foregroundColor(T.text)
                 .fixedSize(horizontal: false, vertical: true)
 
             if let date = album?.date, !date.isEmpty {
                 Text("\(date) 发行")
                     .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.45))
+                    .foregroundColor(T.sub)
                     .padding(.top, 6)
             }
 
@@ -164,10 +164,10 @@ struct PlayerRelatedView: View {
                 VStack(alignment: .leading, spacing: 7) {
                     Text("专辑介绍")
                         .font(.system(size: 12))
-                        .foregroundColor(.white.opacity(0.45))
+                        .foregroundColor(T.sub)
                     Text(intro)
                         .font(.system(size: 12.5))
-                        .foregroundColor(.white.opacity(0.72))
+                        .foregroundColor(T.dim)
                         .lineSpacing(4)
                         .lineLimit(introOpen ? nil : 3)
                         .fixedSize(horizontal: false, vertical: true)
@@ -179,7 +179,7 @@ struct PlayerRelatedView: View {
                             Image(systemName: introOpen ? "chevron.up" : "chevron.down")
                         }
                         .font(.system(size: 11))
-                        .foregroundColor(.white.opacity(0.42))
+                        .foregroundColor(T.sub)
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.plain)
@@ -189,7 +189,7 @@ struct PlayerRelatedView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.07),
+        .background(T.card,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
@@ -198,15 +198,15 @@ struct PlayerRelatedView: View {
             KCover(url: cover, size: 34, radius: round ? 17 : 7)
             Text("\(key)：")
                 .font(.system(size: 13))
-                .foregroundColor(.white.opacity(0.45))
+                .foregroundColor(T.sub)
             Text(value.isEmpty ? "未知" : value)
                 .font(.system(size: 14))
-                .foregroundColor(.white.opacity(0.90))
+                .foregroundColor(T.text)
                 .lineLimit(1)
             Spacer(minLength: 0)
             Image(systemName: "chevron.right")
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(.white.opacity(0.26))
+                .foregroundColor(T.sub)
         }
     }
 
@@ -218,22 +218,22 @@ struct PlayerRelatedView: View {
             HStack(spacing: 6) {
                 Text("全球上榜记录")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.white)
+                    .foregroundColor(T.text)
                 Text("\(r.platformNum > 0 ? r.platformNum : rows.count)")
                     .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.42))
+                    .foregroundColor(T.sub)
                 Spacer(minLength: 0)
             }
             ForEach(Array(rows.enumerated()), id: \.element.id) { i, row in
                 HStack(alignment: .top, spacing: 10) {
                     VStack(spacing: 2) {
                         Circle()
-                            .stroke(Color.white.opacity(0.85), lineWidth: 1.6)
+                            .stroke(T.sub, lineWidth: 1.6)
                             .frame(width: 8, height: 8)
                             .padding(.top, 5)
                         if i < rows.count - 1 {
                             Rectangle()
-                                .fill(Color.white.opacity(0.14))
+                                .fill(T.line)
                                 .frame(width: 1)
                                 .frame(maxHeight: .infinity)
                         }
@@ -243,10 +243,10 @@ struct PlayerRelatedView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(row.date)
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundColor(.white)
+                            .foregroundColor(T.text)
                         Text(row.rank > 0 ? "\(row.platform) 第\(row.rank)名" : row.platform)
                             .font(.system(size: 12))
-                            .foregroundColor(.white.opacity(0.58))
+                            .foregroundColor(T.dim)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 0)
@@ -255,7 +255,7 @@ struct PlayerRelatedView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.07),
+        .background(T.card,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
@@ -266,30 +266,30 @@ struct PlayerRelatedView: View {
             HStack(spacing: 6) {
                 Image(systemName: "play.circle.fill")
                     .font(.system(size: 15))
-                    .foregroundColor(.white.opacity(0.32))
+                    .foregroundColor(T.sub)
                 Text(title)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.white)
+                    .foregroundColor(T.text)
                 Text("\(count)")
                     .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.42))
+                    .foregroundColor(T.sub)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.24))
+                    .foregroundColor(T.sub)
             }
             .padding(.bottom, 10)
 
             ForEach(Array(songs.prefix(4).enumerated()), id: \.element.hash) { i, s in
                 if i > 0 {
-                    Divider().background(Color.white.opacity(0.08))
+                    Divider().background(T.fill)
                 }
                 relRow(s, list: songs)
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.07),
+        .background(T.card,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
@@ -303,11 +303,11 @@ struct PlayerRelatedView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(s.name)
                             .font(.system(size: 14.5))
-                            .foregroundColor(.white.opacity(0.92))
+                            .foregroundColor(T.text)
                             .lineLimit(1)
                         Text(s.singer)
                             .font(.system(size: 11.5))
-                            .foregroundColor(.white.opacity(0.45))
+                            .foregroundColor(T.sub)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -319,7 +319,7 @@ struct PlayerRelatedView: View {
             Button { store.toggleFav(s.hash) } label: {
                 Image(systemName: store.isFav(s.hash) ? "heart.fill" : "heart")
                     .font(.system(size: 16))
-                    .foregroundColor(store.isFav(s.hash) ? T.accent : Color.white.opacity(0.40))
+                    .foregroundColor(store.isFav(s.hash) ? T.accent : ColorT.sub)
                     .frame(width: 34, height: 34)
             }
             .buttonStyle(.plain)
@@ -327,7 +327,7 @@ struct PlayerRelatedView: View {
             Button { player.playNext([s]) } label: {
                 Image(systemName: "arrow.up.forward.square")
                     .font(.system(size: 16))
-                    .foregroundColor(.white.opacity(0.40))
+                    .foregroundColor(T.sub)
                     .frame(width: 30, height: 34)
             }
             .buttonStyle(.plain)
@@ -342,14 +342,14 @@ struct PlayerRelatedView: View {
             HStack(spacing: 6) {
                 Text("相关MV")
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.white)
+                    .foregroundColor(T.text)
                 Text("\(mvs.count)")
                     .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.42))
+                    .foregroundColor(T.sub)
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.24))
+                    .foregroundColor(T.sub)
             }
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 10),
                                 GridItem(.flexible(), spacing: 10)],
@@ -362,14 +362,14 @@ struct PlayerRelatedView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.07),
+        .background(T.card,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private func mvCell(_ mv: MvItem) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             ZStack(alignment: .bottomTrailing) {
-                Color.white.opacity(0.08)
+                T.fill
                 if let u = URL(string: mv.cover), !mv.cover.isEmpty {
                     LazyImage(url: u) { state in
                         if let img = state.image {
@@ -382,7 +382,7 @@ struct PlayerRelatedView: View {
                 if mv.duration > 0 {
                     Text(mmss(mv.duration))
                         .font(.system(size: 9.5, weight: .medium))
-                        .foregroundColor(.white)
+                        .foregroundColor(T.text)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
                         .background(Color.black.opacity(0.42), in: Capsule())
@@ -395,12 +395,12 @@ struct PlayerRelatedView: View {
 
             Text(mv.name)
                 .font(.system(size: 12))
-                .foregroundColor(.white.opacity(0.85))
+                .foregroundColor(T.text)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
             Text(mv.singer)
                 .font(.system(size: 10.5))
-                .foregroundColor(.white.opacity(0.42))
+                .foregroundColor(T.sub)
                 .lineLimit(1)
         }
     }
@@ -454,7 +454,7 @@ struct AudioParamCard: View {
         VStack(alignment: .leading, spacing: 0) {
             Text("音频参数")
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundColor(.white)
+                .foregroundColor(T.text)
                 .padding(.bottom, 6)
 
             VStack(spacing: 0) {
@@ -479,7 +479,7 @@ struct AudioParamCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.07),
+        .background(T.card,
                     in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .onAppear { load() }
         .onChange(of: player.current?.hash) { _ in load() }
@@ -487,15 +487,15 @@ struct AudioParamCard: View {
 
     private var divider: some View {
         Rectangle()
-            .fill(Color.white.opacity(0.08))
+            .fill(T.fill)
             .frame(height: 0.6)
     }
 
     private func row(_ k: String, _ v: String) -> some View {
         HStack {
-            Text(k).font(.system(size: 12.5)).foregroundColor(.white.opacity(0.45))
+            Text(k).font(.system(size: 12.5)).foregroundColor(T.sub)
             Spacer()
-            Text(v).font(.system(size: 12.5, weight: .medium)).foregroundColor(.white.opacity(0.88))
+            Text(v).font(.system(size: 12.5, weight: .medium)).foregroundColor(T.text)
         }
         .padding(.vertical, 9)
     }

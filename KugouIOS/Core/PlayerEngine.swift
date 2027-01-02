@@ -107,6 +107,8 @@ final class LyricStyle: ObservableObject {
     @Published var showInterludes: Bool { didSet { d.set(showInterludes, forKey: "lyricShowInterludes") } }
     /// 拖动歌词时在左侧显示每行时间标尺
     @Published var showTimeRuler: Bool { didSet { d.set(showTimeRuler, forKey: "lyricShowTimeRuler") } }
+    /// 歌词整体提前 / 延后的秒数（正的表示歌词来得更早），对不上轴的老歌用它手动对齐
+    @Published var offset: Double { didSet { d.set(offset, forKey: "lyricOffset") } }
 
     private var d: UserDefaults { .standard }
 
@@ -173,6 +175,8 @@ final class LyricStyle: ObservableObject {
         fontID = u.string(forKey: "lyricFontID") ?? "system"
         showInterludes = u.object(forKey: "lyricShowInterludes") as? Bool ?? true
         showTimeRuler = u.object(forKey: "lyricShowTimeRuler") as? Bool ?? true
+        let off = u.object(forKey: "lyricOffset") as? Double ?? 0
+        offset = min(max(off, -2), 2)
     }
 }
 

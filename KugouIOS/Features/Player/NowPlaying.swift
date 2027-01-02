@@ -140,11 +140,11 @@ struct PlayerView: View {
                         .onTapGesture { player.showQueue = false }
                 }
                 if player.showQueue {
-                    QueuePanel(light: panelIsLight, onClose: { player.showQueue = false })
+                    QueuePanel(light: AppTheme.isLight, onClose: { player.showQueue = false })
                         .frame(height: h * 0.68)
                         .clipShape(TopRoundedShape(radius: 20))
                         .padding(.bottom, 0)
-                        .environment(\.colorScheme, panelIsLight ? .light : .dark)
+                        .environment(\.colorScheme, AppTheme.isLight ? .light : .dark)
                         .transition(.move(edge: .bottom))
                 }
             }
@@ -157,7 +157,7 @@ struct PlayerView: View {
                         .onTapGesture { player.showLyricSettings = false }
                 }
                 if player.showLyricSettings {
-                    LyricSettingsPanel()
+                    LyricSettingsPanel(light: AppTheme.isLight)
                         .transition(.move(edge: .bottom))
                 }
             }
@@ -177,22 +177,11 @@ struct PlayerView: View {
         // 评论改成全屏，和播放页两套层级分开
         .fullScreenCover(isPresented: $player.showComments) {
             CommentsView(target: .music(player.current?.albumAudioId ?? ""),
-                         onClose: { player.showComments = false })
+                         onClose: { player.showComments = false },
+                         light: AppTheme.isLight)
         }
         .onAppear { loadArt() }
         .onChange(of: player.current?.hash) { _ in loadArt() }
-    }
-
-    /// 播放页本身永远是深色（封面打底），但队列浮层要跟 App 主题走
-    private var panelIsLight: Bool {
-        switch store.theme {
-        case "light": return true
-        case "dark": return false
-        default:
-            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-            let win = scene?.windows.first { $0.isKeyWindow }
-            return (win?.traitCollection.userInterfaceStyle ?? .light) != .dark
-        }
     }
 
     // MARK: 封面加载 / 取色
@@ -654,7 +643,7 @@ struct PlayerCoverPage: View {
     @Binding var page: Int
 
     private var cur: Int {
-        player.lyric.lastIndex { $0.time <= Double(clock.currentTime) } ?? -1
+        player.lyric.lastIndex { $0.time <= Double(clock.currentTime) + LyricStyle.shared.offset } ?? -1
     }
 
     private var preview: [String] {
