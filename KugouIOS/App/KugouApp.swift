@@ -49,24 +49,6 @@ struct RootView: View {
     @State private var showSignHint = false
     @Environment(\.colorScheme) private var colorScheme
 
-    /// 分享页跳进来：有 hash 就直接播这首，队列里已有就复用
-    private func openShared(hash: String, url: URL) {
-        if let s = player.queueSongs.first(where: { $0.hash == hash }) {
-            player.play([s], at: 0, from: "分享")
-            player.showFull = true
-            return
-        }
-        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        func q(_ k: String) -> String {
-            items.first { $0.name == k }?.value?.trimmingCharacters(in: .whitespaces) ?? ""
-        }
-        let name = q("n").isEmpty ? "分享的歌曲" : q("n")
-        let song = Song(hash: hash, name: name, singer: q("s"), album: "",
-                        duration: 0, cover: q("c"), albumAudioId: "", albumId: "")
-        player.play([song], at: 0, from: "分享")
-        player.showFull = true
-    }
-
     var body: some View {
         ZStack(alignment: .bottom) {
             TabView(selection: $tab) {
@@ -166,8 +148,14 @@ struct RootView: View {
             guard url.scheme == "kugemusic" else { return }
             if player.current != nil { player.showFull = true }
             guard url.host == "song" else { return }
-            let hash = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-            if !hash.isEmpty { openShared(hash: hash, url: url) }
+            let token = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard !token.isEmpty else { return }
+            // token 交给网关换回整首歌（含 albumAudioId），评论 / 歌曲相关才不会空
+            SharePack.resolve(token: token) { song in
+                guard let song = song else { return }
+                player.play([song], at: 0, from: "分享")
+                player.showFull = true
+            }
         }
     }
 }

@@ -31,6 +31,8 @@ struct PlayerPrimuseView: View {
     @State private var vinyl = false
     /// 歌词海报（渲染成图片后走系统分享）
     @State private var posterItem: PosterItem?
+    /// 分享面板
+    @State private var shareItem: ShareItem?
 
     private var song: Song? { player.current }
     private var liked: Bool { song.map { store.isFav($0.hash) } ?? false }
@@ -81,6 +83,9 @@ struct PlayerPrimuseView: View {
         .sheet(isPresented: $showSpeed) { speedSheet }
         .sheet(item: $posterItem) { item in
             ShareSheet(items: [item.image])
+        }
+        .sheet(item: $shareItem) { item in
+            ShareSheet(items: [item.url])
         }
         .fullScreenCover(isPresented: $player.showRelated) { PlayerRelatedView(art: art) }
         .fullScreenCover(isPresented: $player.showComments) {
@@ -626,17 +631,20 @@ struct PlayerPrimuseView: View {
                         Button { UIPasteboard.general.string = "\(s.name) - \(s.singer)" } label: {
                             Label("复制歌名", systemImage: "doc.on.doc")
                         }
-                        if let url = s.shareURL {
-                            ShareLink(item: url,
-                                      subject: Text(s.name),
-                                      message: Text("\(s.name) - \(s.singer) · 来自青岑音乐")) {
-                                Label("分享到…", systemImage: "square.and.arrow.up")
+                        Button {
+                            SharePack.makeLink(for: s) { url in
+                                if let url = url { shareItem = ShareItem(url: url) }
                             }
-                            Button {
+                        } label: {
+                            Label("分享到…", systemImage: "square.and.arrow.up")
+                        }
+                        Button {
+                            SharePack.makeLink(for: s) { url in
+                                guard let url = url else { return }
                                 UIPasteboard.general.string = url.absoluteString
-                            } label: {
-                                Label("复制分享链接", systemImage: "link")
                             }
+                        } label: {
+                            Label("复制分享链接", systemImage: "link")
                         }
                     }
                 }

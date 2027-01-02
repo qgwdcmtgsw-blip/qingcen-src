@@ -91,6 +91,7 @@ struct PlayerView: View {
     /// 作为浮层从迷你条展开时由外部负责关闭；独立全屏展示时为空，退回 dismiss()
     var onClose: (() -> Void)? = nil
     @State private var page = 0
+    @State private var shareItem: ShareItem?
 
     // 封面图 & 从封面取到的上下配色（用于自动填色）
     @State private var art: UIImage?
@@ -158,6 +159,9 @@ struct PlayerView: View {
         .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showQueue)
         .fullScreenCover(isPresented: $player.showRelated) {
             PlayerRelatedView(art: art)
+        }
+        .sheet(item: $shareItem) { item in
+            ShareSheet(items: [item.url])
         }
         // 评论改成全屏，和播放页两套层级分开
         .fullScreenCover(isPresented: $player.showComments) {
@@ -460,12 +464,20 @@ struct PlayerBottomBar: View {
                     Button { player.showRelated = true } label: {
                         Label("歌曲相关", systemImage: "info.circle")
                     }
-                    if let url = s.shareURL {
-                        ShareLink(item: url,
-                                  subject: Text(s.name),
-                                  message: Text("\(s.name) - \(s.singer) · 来自青岑音乐")) {
-                            Label("分享到…", systemImage: "square.and.arrow.up")
+                    Button {
+                        SharePack.makeLink(for: s) { url in
+                            if let url = url { shareItem = ShareItem(url: url) }
                         }
+                    } label: {
+                        Label("分享到…", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        SharePack.makeLink(for: s) { url in
+                            guard let url = url else { return }
+                            UIPasteboard.general.string = url.absoluteString
+                        }
+                    } label: {
+                        Label("复制分享链接", systemImage: "link")
                     }
                 }
             } label: {
