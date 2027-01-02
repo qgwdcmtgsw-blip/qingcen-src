@@ -319,7 +319,7 @@ struct PlayerRelatedView: View {
             Button { store.toggleFav(s.hash) } label: {
                 Image(systemName: store.isFav(s.hash) ? "heart.fill" : "heart")
                     .font(.system(size: 16))
-                    .foregroundColor(store.isFav(s.hash) ? T.accent : ColorT.sub)
+                    .foregroundColor(store.isFav(s.hash) ? T.accent : T.sub)
                     .frame(width: 34, height: 34)
             }
             .buttonStyle(.plain)
