@@ -452,6 +452,7 @@ struct SettingsView: View {
     @EnvironmentObject var store: Store
     @State private var quality = "auto"
     @State private var theme = "auto"
+    @State private var playerStyle = "classic"
     @State private var cache: CacheStats?
     @State private var scanning = true
     @State private var clearing: CacheKind?
@@ -463,6 +464,7 @@ struct SettingsView: View {
         ScrollView {
             VStack(spacing: 14) {
                 playbackCard
+                playerStyleCard
                 appearanceCard
                 storageCard
                 if store.loggedIn { logoutCard }
@@ -477,6 +479,7 @@ struct SettingsView: View {
             // 关键：先对齐本地状态，再挂载 onChange，避免打开设置时误触发 reloadCurrent
             quality = store.quality
             theme = store.theme
+            playerStyle = store.playerStyle
             reloadCache()
         }
         .confirmationDialog("清理全部缓存？", isPresented: $confirmAll, titleVisibility: .visible) {
@@ -513,6 +516,26 @@ struct SettingsView: View {
                     Player.shared.reloadCurrent(keepPosition: true)
                 }
             Text("切换音质会重新加载当前歌曲，这是正常的一次缓冲；进入设置页本身不会再触发重载。")
+                .font(.system(size: 10))
+                .foregroundColor(T.sub)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .kCard(14)
+    }
+
+    private var playerStyleCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            sectionLabel("播放页")
+            KSegmented(labels: ["经典", "Primuse 式"],
+                       tags: ["classic", "primuse"],
+                       selection: $playerStyle)
+                .onChange(of: playerStyle) { v in
+                    guard v != store.playerStyle else { return }
+                    store.playerStyle = v
+                }
+            Text("两种风格的播放能力一致：封面 / 歌词双面、进度拖动、收藏、评论、队列、音质、定时、歌词设置都能用。Primuse 式另有快进快退 15 秒、倍速和独立的随机 / 循环键。")
                 .font(.system(size: 10))
                 .foregroundColor(T.sub)
                 .fixedSize(horizontal: false, vertical: true)

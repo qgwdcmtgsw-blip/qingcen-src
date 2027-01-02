@@ -89,13 +89,24 @@ struct RootView: View {
             // 播放页改成同一窗口内的浮层：只有这样才能做展开动画，
             // fullScreenCover 是独立 presentation，动效和几何都连不起来。
             if player.showFull {
-                PlayerView(onClose: {
-                    // 收起前把浮层状态清干净，下次打开不会带着上次的面板
-                    player.showQueue = false
-                    player.showLyricSettings = false
-                    player.showComments = false
-                    player.showFull = false
-                })
+                Group {
+                    if store.playerStyle == "primuse" {
+                        PlayerPrimuseView(onClose: {
+                            player.showQueue = false
+                            player.showLyricSettings = false
+                            player.showComments = false
+                            player.showFull = false
+                        })
+                    } else {
+                        PlayerView(onClose: {
+                            // 收起前把浮层状态清干净，下次打开不会带着上次的面板
+                            player.showQueue = false
+                            player.showLyricSettings = false
+                            player.showComments = false
+                            player.showFull = false
+                        })
+                    }
+                }
                     .zIndex(30)
                     .transition(.asymmetric(
                         insertion: .scale(scale: 0.92, anchor: .bottom).combined(with: .opacity),

@@ -468,10 +468,10 @@ final class Player: ObservableObject {
                 return
             }
             self.streamURL = s
-            let item = AVPlayerItem(url: u)
-            self.av.replaceCurrentItem(with: item)
+            self.av.replaceCurrentItem(with: self.makeItem(u))
             self.av.play()
             self.playing = true
+            self.applyStoredRate()
             self.startTimer()
             self.pushNow(force: true)
             // 边听边把整首 FLAC 落到 Caches/AudioCache。归档完成后无缝换成本地文件：
@@ -493,6 +493,7 @@ final class Player: ObservableObject {
         av.replaceCurrentItem(with: makeItem(u))
         av.play()
         playing = true
+        applyStoredRate()
         startTimer()
         pushNow(force: true)
     }
@@ -561,6 +562,7 @@ final class Player: ObservableObject {
             activateAudioSession()
             av.play()
             playing = true
+            applyStoredRate()
             startTimer()
         }
         pushNow(force: true)
@@ -650,6 +652,11 @@ final class Player: ObservableObject {
     /// 顺序 → 单曲 → 随机 循环切换
     func cycleRepeat() { repeatMode = (repeatMode + 1) % 3 }
 
+    /// 直接切播放模式：0 顺序循环 / 1 单曲循环 / 2 随机
+    func setRepeat(_ mode: Int) {
+        repeatMode = min(max(mode, 0), 2)
+    }
+
     /// 让队列页滚回正在播放的那行
     func revealCurrent() { focusToken &+= 1 }
 
@@ -693,6 +700,29 @@ final class Player: ObservableObject {
         guard total > 0 else { return }
         let target = total * ratio
         performSeek(target: target, ratio: ratio)
+    }
+
+    /// 快进 / 快退（秒），正数往后、负数往前
+    func skip(by seconds: Double) {
+        guard av.currentItem != nil else { return }
+        let total = usableDuration()
+        var t = clock.rawTime + seconds
+        if total > 0 { t = min(max(t, 0), total) }
+        performSeek(target: t, ratio: nil)
+    }
+
+    /// 播放倍速：0.5 ~ 2.0，立即作用到当前播放，换歌后沿用
+    func setSpeed(_ v: Double) {
+        let s = min(max(v, 0.5), 2.0)
+        Store.shared.playbackSpeed = s
+        if av.timeControlStatus == .playing { av.rate = Float(s) }
+    }
+
+    /// 换 item / 开播之后把存下来的倍速补上
+    private func applyStoredRate() {
+        let s = Store.shared.playbackSpeed
+        guard s != 1 else { return }
+        if playing || av.timeControlStatus == .playing { av.rate = Float(s) }
     }
 
     /// 点击歌词行时跳转
@@ -782,11 +812,16 @@ final class Player: ObservableObject {
     /// 本地无损用精确时间轴的 asset：AVFoundation 会读整份文件的 seektable，
     /// 拖动才能落到实处。远程流不能加这个选项，否则起播要等它把时长算完。
     private func makeItem(_ u: URL) -> AVPlayerItem {
-        guard u.isFileURL, u.pathExtension.lowercased() == "flac" else {
-            return AVPlayerItem(url: u)
+        let item: AVPlayerItem
+        if u.isFileURL, u.pathExtension.lowercased() == "flac" {
+            let asset = AVURLAsset(url: u, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            item = AVPlayerItem(asset: asset)
+        } else {
+            item = AVPlayerItem(url: u)
         }
-        let asset = AVURLAsset(url: u, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
-        return AVPlayerItem(asset: asset)
+        // 倍速播放时保持音高（不变成花栗鼠）
+        item.audioTimePitchAlgorithm = .spectral
+        return item
     }
 
     /// 无损流：边播边整首落盘。落完先不切——正听着歌突然换 item 会卡一下 / 跳一下；
@@ -851,6 +886,7 @@ final class Player: ObservableObject {
             self.streamURL = nil
             if wasPlaying { self.av.play() }
             self.playing = wasPlaying
+            self.applyStoredRate()
             self.startTimer()
             self.pendingFlacSeek = nil
             self.pendingFlacSeekAt = nil

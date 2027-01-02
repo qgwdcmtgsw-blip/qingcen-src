@@ -29,6 +29,14 @@ final class Store: ObservableObject {
     @Published var theme: String {
         didSet { d.set(theme, forKey: "theme") }
     }
+    /// 播放页风格：classic（原版）/ primuse（Primuse 式）
+    @Published var playerStyle: String {
+        didSet { d.set(playerStyle, forKey: "playerStyle") }
+    }
+    /// 播放倍速，0.5 ~ 2.0，1 为原速
+    @Published var playbackSpeed: Double {
+        didSet { d.set(playbackSpeed, forKey: "playbackSpeed") }
+    }
     @Published var favHashes: [String] {
         didSet { d.set(favHashes, forKey: "favHashes") }
     }
@@ -72,6 +80,9 @@ final class Store: ObservableObject {
         avatar = d.string(forKey: "avatar") ?? ""
         quality = d.string(forKey: "quality") ?? "auto"
         theme = d.string(forKey: "theme") ?? "auto"
+        playerStyle = d.string(forKey: "playerStyle") ?? "classic"
+        let sp = d.double(forKey: "playbackSpeed")
+        playbackSpeed = (sp >= 0.5 && sp <= 2.0) ? sp : 1.0
         favHashes = d.stringArray(forKey: "favHashes") ?? []
         favPlaylists = Store.decodeFavPl(d.string(forKey: "favPlaylists") ?? "")
         searchHistory = d.stringArray(forKey: "searchHistory") ?? []

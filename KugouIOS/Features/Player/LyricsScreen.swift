@@ -13,6 +13,8 @@ struct PlayerLyricPage: View {
     @ObservedObject var clock = Player.shared.clock
     @ObservedObject var store = Store.shared
     @ObservedObject var style = LyricStyle.shared
+    /// 新播放页自己有页头，复用歌词时把旧的标题行藏掉
+    var showsHeader = true
 
     /// 提前一点点切行，抵消滚动弹簧的启动延迟；逐字歌词更紧凑。
     private var lookahead: Double {
@@ -25,7 +27,7 @@ struct PlayerLyricPage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            if showsHeader { header }
 
             if player.lyric.isEmpty {
                 Spacer()
