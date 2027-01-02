@@ -47,6 +47,7 @@ struct RootView: View {
     @State private var showLogin = false
     @State private var signHint: String?
     @State private var showSignHint = false
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -115,11 +116,15 @@ struct RootView: View {
             }
         }
         .animation(.spring(response: 0.42, dampingFraction: 0.88), value: player.showFull)
+        // 跟随系统时，系统外观一变就刷新缓存的亮 / 暗，视图里不再直接读界面特征
+        .onChange(of: colorScheme) { _ in AppTheme.refresh() }
+        .onChange(of: store.theme) { _ in AppTheme.refresh() }
         // 播放页是深色打底，状态栏要跟着转深色，否则白字压在封面上看不见
         .preferredColorScheme(player.showFull
                              ? ColorScheme.dark
                              : (store.theme == "dark" ? .dark : (store.theme == "light" ? .light : nil)))
         .onAppear {
+            AppTheme.refresh()
             if !store.loggedIn { showLogin = true }
             // 重签后 Bundle ID 和描述文件 App ID 不一致时，锁屏卡片唤不回 App，先提示
             if signHint == nil, let hint = SigningCheck.bundleIDMismatchHint() {

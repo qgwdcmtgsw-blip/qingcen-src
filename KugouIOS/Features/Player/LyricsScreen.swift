@@ -910,7 +910,8 @@ struct LyricSettingsPanel: View {
                 .padding(.bottom, 18)
             }
         }
-        .frame(maxHeight: UIScreen.main.bounds.height * 0.76)
+        // 固定高度：ScrollView 用 maxHeight 时 SwiftUI 要反复求解理想高度，面板里有滑杆容易卡住
+        .frame(height: UIScreen.main.bounds.height * 0.72)
         .padding(.bottom, 18)
         .background(panelBg,
                     in: RoundedRectangle(cornerRadius: 22, style: .continuous))

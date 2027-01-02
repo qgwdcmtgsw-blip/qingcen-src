@@ -116,7 +116,6 @@ struct PlayerPrimuseView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .allowsHitTesting(player.showQueue || player.showLyricSettings)
         .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showQueue)
-        .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showLyricSettings)
     }
 
     // MARK: 背景
@@ -579,7 +578,9 @@ struct PlayerPrimuseView: View {
 
     private var toolRow: some View {
         HStack(spacing: 0) {
-            tool("textformat.size", "歌词") { player.showLyricSettings = true }
+            tool("textformat.size", "歌词") {
+            withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) { player.showLyricSettings = true }
+        }
             tool("speedometer", "倍速") { showSpeed = true }
             tool("moon.zzz", "定时") { showTimer = true }
             tool("waveform", Player.qualityLabel(store.quality)) { player.cycleQuality() }
@@ -632,9 +633,16 @@ struct PlayerPrimuseView: View {
                         Button { UIPasteboard.general.string = "\(s.name) - \(s.singer)" } label: {
                             Label("复制歌名", systemImage: "doc.on.doc")
                         }
-                        if let url = URL(string: "https://www.kugou.com/song/#hash=\(s.hash)") {
-                            ShareLink(item: url) {
-                                Label("分享", systemImage: "square.and.arrow.up")
+                        if let url = s.shareURL {
+                            ShareLink(item: url,
+                                      subject: Text(s.name),
+                                      message: Text("\(s.name) - \(s.singer) · 来自青岑音乐")) {
+                                Label("分享到…", systemImage: "square.and.arrow.up")
+                            }
+                            Button {
+                                UIPasteboard.general.string = url.absoluteString
+                            } label: {
+                                Label("复制分享链接", systemImage: "link")
                             }
                         }
                     }

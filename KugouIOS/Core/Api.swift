@@ -282,6 +282,20 @@ struct RankRow: Identifiable {
     var date: String
 }
 
+extension Song {
+    /// 分享到「青岑音乐」自己的分享页（页面上有歌名、歌手、封面和下载入口）
+    var shareURL: URL? {
+        var c = URLComponents(string: "https://dl.cunc.top/share/song.html")
+        c?.queryItems = [
+            URLQueryItem(name: "n", value: name),
+            URLQueryItem(name: "s", value: singer),
+            URLQueryItem(name: "h", value: hash),
+            URLQueryItem(name: "c", value: cover.hasPrefix("http") ? cover : ""),
+        ]
+        return c?.url
+    }
+}
+
 struct SongRank {
     var platformNum: Int = 0
     var platformTotal: Int = 0

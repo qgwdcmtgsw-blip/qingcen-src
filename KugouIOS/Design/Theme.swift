@@ -67,18 +67,27 @@ enum T {
     }
 }
 
-/// 当前 App 主题：播放页等强制深色的页面里，浮层要按这个自己算亮 / 暗
+/// 当前 App 主题：播放页等强制深色的页面里，浮层要按这个自己算亮 / 暗。
+///
+/// 只在 refresh() 里读界面特征并缓存，视图 body 里只读缓存 —— 在 body 里读
+/// traitCollection 会让 SwiftUI 反复判定布局脏，叠上弹簧动画就可能把主线程卡死。
 enum AppTheme {
-    /// 亮色为 true
+    /// 跟随系统时的缓存值（系统深浅变化由 RootView 的 colorScheme 监听刷新）
+    private(set) static var systemIsLight = true
+
     static var isLight: Bool {
         switch Store.shared.theme {
         case "light": return true
         case "dark": return false
-        default:
-            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-            let win = scene?.windows.first { $0.isKeyWindow } ?? scene?.windows.first
-            return (win?.traitCollection.userInterfaceStyle ?? .light) != .dark
+        default: return systemIsLight
         }
+    }
+
+    /// 启动、切主题、系统外观变化时调用
+    static func refresh() {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let light = (scene?.traitCollection.userInterfaceStyle ?? .light) != .dark
+        if light != systemIsLight { systemIsLight = light }
     }
 }
 

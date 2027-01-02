@@ -170,7 +170,6 @@ struct PlayerView: View {
         .preferredColorScheme(.dark)
         // 面板进出：上滑 + 遮罩淡入，与播放页展开的弹性保持一致
         .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showQueue)
-        .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showLyricSettings)
         .fullScreenCover(isPresented: $player.showRelated) {
             PlayerRelatedView(art: art)
         }
@@ -439,7 +438,11 @@ struct PlayerBottomBar: View {
     private var iconRow: some View {
         HStack {
             // 原来这里是「词」按钮，现在改成歌词设置入口（Aa）
-            Button { player.showLyricSettings = true } label: {
+            Button {
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.88)) {
+                    player.showLyricSettings = true
+                }
+            } label: {
                 Text("Aa")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(.white.opacity(0.88))
@@ -470,6 +473,13 @@ struct PlayerBottomBar: View {
                     }
                     Button { player.showRelated = true } label: {
                         Label("歌曲相关", systemImage: "info.circle")
+                    }
+                    if let url = s.shareURL {
+                        ShareLink(item: url,
+                                  subject: Text(s.name),
+                                  message: Text("\(s.name) - \(s.singer) · 来自青岑音乐")) {
+                            Label("分享到…", systemImage: "square.and.arrow.up")
+                        }
                     }
                 }
             } label: {
