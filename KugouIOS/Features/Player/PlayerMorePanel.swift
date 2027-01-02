@@ -123,31 +123,3 @@ struct PlayerMorePanel: View {
         .presentationDragIndicator(.hidden)
     }
 }
-
-/// 歌词海报渲染（两个播放页共用）
-enum LyricPoster {
-    /// 把当前这几句歌词画成一张分享图，可带二维码
-    static func make(art: UIImage?, song: Song, lines: [(String, Bool)], qr: UIImage?) -> UIImage? {
-        let view = LyricPosterView(art: art, name: song.name, singer: song.singer, lines: lines, qr: qr)
-        let renderer = ImageRenderer(content: view)
-        renderer.scale = 3
-        return renderer.uiImage
-    }
-
-    /// 取当前这几句歌词：高亮句 + 上下各一句
-    static func currentLines(song: Song, lyric: [LyricLine], time: Double) -> [(String, Bool)] {
-        var out: [(String, Bool)] = []
-        guard !lyric.isEmpty else { return [(song.name, true)] }
-        let idx = lyric.lastIndex { $0.time <= time } ?? -1
-        let start = max(0, min(idx, lyric.count) - 1)
-        let end = min(lyric.count, start + 4)
-        if start < end {
-            for i in start..<end {
-                let t = lyric[i].text.trimmingCharacters(in: .whitespaces)
-                if t.isEmpty { continue }
-                out.append((t, i == idx))
-            }
-        }
-        return out.isEmpty ? [(song.name, true)] : out
-    }
-}
