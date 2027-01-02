@@ -98,6 +98,8 @@ struct PlayerView: View {
     @State private var artKey: String = ""
     @State private var tintTop: Color = Color(hex: 0x2A3038)
     @State private var tintBottom: Color = Color(hex: 0x101216)
+    @State private var showMore = false
+    @State private var shareItem: ShareItem?
 
     /// 屏幕安全区（状态栏高度 / home 指示条高度）
     private var safeInsets: (top: CGFloat, bottom: CGFloat) {
@@ -154,6 +156,10 @@ struct PlayerView: View {
         .frame(width: w, height: h)
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $showMore) { moreSheet }
+        .sheet(item: $shareItem) { item in
+            ShareSheet(items: [item.url])
+        }
         // 面板进出：上滑 + 遮罩淡入，与播放页展开的弹性保持一致
         .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showQueue)
         .fullScreenCover(isPresented: $player.showRelated) {
@@ -303,6 +309,97 @@ struct PlayerView: View {
         return Color(red: Double((r1 + r2) / 2), green: Double((g1 + g2) / 2), blue: Double((b1 + b2) / 2))
     }
 
+    // MARK: 更多（自绘面板，与底部栏、概念版共用 PlayerMorePanel）
+
+    private var moreSheet: some View {
+        PlayerMorePanel(song: player.current,
+                        actions: moreActions,
+                        pills: morePills,
+                        onClose: { showMore = false })
+    }
+
+    private var moreActions: [MoreAction] {
+        guard let s = player.current else { return [] }
+        return [
+            MoreAction(icon: "text.line.first.and.arrowtriangle.forward", title: "下一首") {
+                player.playNext([s]); showMore = false
+            },
+            MoreAction(icon: "text.badge.plus", title: "加到队列") {
+                player.enqueue([s]); showMore = false
+            },
+            MoreAction(icon: "info.circle", title: "歌曲相关") {
+                showMore = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { player.showRelated = true }
+            },
+            MoreAction(icon: "bubble.left", title: "评论") {
+                showMore = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { player.showComments = true }
+            },
+            MoreAction(icon: "arrow.down.circle", title: "下载") {
+                DL.shared.download(s); showMore = false
+            },
+            MoreAction(icon: "doc.on.doc", title: "复制歌名") {
+                UIPasteboard.general.string = "\(s.name) - \(s.singer)"
+            },
+            MoreAction(icon: "square.and.arrow.up", title: "分享") {
+                SharePack.makeLink(for: s) { url in
+                    guard let url = url else { return }
+                    showMore = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        shareItem = ShareItem(url: url)
+                    }
+                }
+            },
+            MoreAction(icon: "link", title: "复制链接") {
+                SharePack.makeLink(for: s) { url in
+                    guard let url = url else { return }
+                    UIPasteboard.general.string = url.absoluteString
+                }
+            },
+            MoreAction(icon: "heart", title: store.isFav(s.hash) ? "取消喜欢" : "喜欢", on: store.isFav(s.hash)) {
+                store.toggleFav(s.hash)
+            },
+            MoreAction(icon: "arrow.uturn.backward", title: "从头播放") {
+                player.seek(to: 0)
+                showMore = false
+            },
+        ]
+    }
+
+    private var morePills: [MorePill] {
+        [
+            MorePill(icon: "waveform", title: Player.qualityLabel(store.quality)) {
+                player.cycleQuality()
+            },
+            MorePill(icon: "speedometer", title: timingSpeedText(store.playbackSpeed)) {
+                cycleSpeed()
+            },
+            MorePill(icon: "moon.zzz", title: player.sleepTimerEnd == nil ? "定时 30 分" : player.sleepTimerText) {
+                showMore = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    if player.sleepTimerEnd == nil {
+                        player.setSleepTimer(minutes: 30)
+                    } else {
+                        player.cancelSleepTimer()
+                    }
+                }
+            },
+        ]
+    }
+
+    private func timingSpeedText(_ v: Double) -> String {
+        if abs(v - 1) < 0.01 { return "倍速" }
+        let s = String(format: "%.2f", v)
+        return (s.hasSuffix("0") ? String(s.dropLast()) : s) + "×"
+    }
+
+    private func cycleSpeed() {
+        let steps: [Double] = [1.0, 1.25, 1.5, 2.0, 0.75]
+        let cur = store.playbackSpeed
+        let next = steps.first { $0 > cur + 0.001 } ?? steps[0]
+        player.setSpeed(next)
+    }
+
     private var topBar: some View {
         ZStack {
             HStack(spacing: 6) {
@@ -358,27 +455,13 @@ struct PlayerView: View {
                     }
                     .buttonStyle(.plain)
 
-                    Menu {
-                        if let s = player.current {
-                            Button { player.showRelated = true } label: {
-                                Label("歌曲相关", systemImage: "info.circle")
-                            }
-                            Button { DL.shared.download(s) } label: {
-                                Label("下载", systemImage: "arrow.down.circle")
-                            }
-                            Button { player.playNext([s]) } label: {
-                                Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
-                            }
-                            Button { UIPasteboard.general.string = "\(s.name) - \(s.singer)" } label: {
-                                Label("复制歌名", systemImage: "doc.on.doc")
-                            }
-                        }
-                    } label: {
+                    Button { showMore = true } label: {
                         Image(systemName: "ellipsis")
                             .font(.system(size: 17, weight: .medium))
                             .foregroundColor(.white.opacity(0.9))
                             .rotationEffect(.degrees(90))
                     }
+                    .buttonStyle(.plain)
                 }
             }
         }
