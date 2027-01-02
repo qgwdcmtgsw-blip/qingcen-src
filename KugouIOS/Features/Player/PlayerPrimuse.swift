@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreImage
 
 // MARK: - Primuse 式播放页（设置里「播放页」可切回经典版）
 //
@@ -277,8 +278,21 @@ struct PlayerPrimuseView: View {
         .offset(x: -size * 0.04, y: -size * 0.05)
     }
 
+    /// 生成二维码（白色底 + 黑码，扫码进分享页试听）
+    static func qrImage(_ text: String, size: CGFloat) -> UIImage? {
+        guard let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        filter.setValue(Data(text.utf8), forKey: "inputMessage")
+        filter.setValue("M", forKey: "inputCorrectionLevel")
+        guard let out = filter.outputImage else { return nil }
+        let scale = size / out.extent.width
+        let scaled = out.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        let ctx = CIContext()
+        guard let cg = ctx.createCGImage(scaled, from: scaled.extent) else { return nil }
+        return UIImage(cgImage: cg)
+    }
+
     /// 把当前这几句歌词画成一张分享图
-    private func makePoster() -> UIImage? {
+    private func makePoster(shareURL: URL?) -> UIImage? {
         guard let s = song else { return nil }
         var lines: [(String, Bool)] = []
         let idx = player.lyric.lastIndex { $0.time <= clock.rawTime + LyricStyle.shared.offset } ?? -1
@@ -294,7 +308,8 @@ struct PlayerPrimuseView: View {
             }
         }
         if lines.isEmpty { lines = [(s.name, true)] }
-        let view = LyricPosterView(art: art, name: s.name, singer: s.singer, lines: lines)
+        let qr = shareURL.flatMap { Self.qrImage($0.absoluteString, size: 240) }
+        let view = LyricPosterView(art: art, name: s.name, singer: s.singer, lines: lines, qr: qr)
         let renderer = ImageRenderer(content: view)
         renderer.scale = 3
         return renderer.uiImage
@@ -606,142 +621,293 @@ struct PlayerPrimuseView: View {
 
     // MARK: 面板
 
+    // MARK: 更多（自绘面板，不用系统 List）
+
     private var moreSheet: some View {
-        NavigationStack {
-            List {
-                if let s = song {
-                    Section("播放") {
-                        Button { player.playNext([s]); showMore = false } label: {
-                            Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
-                        }
-                        Button { player.enqueue([s]); showMore = false } label: {
-                            Label("加到队列", systemImage: "text.badge.plus")
-                        }
-                        Button { player.showRelated = true; showMore = false } label: {
-                            Label("歌曲相关 / AI 推荐", systemImage: "sparkles")
-                        }
-                        Button { player.showComments = true; showMore = false } label: {
-                            Label("查看评论", systemImage: "bubble.left.and.bubble.right")
-                        }
-                    }
-                    Section("文件") {
-                        Button { DL.shared.download(s) } label: {
-                            Label("下载到本地", systemImage: "arrow.down.circle")
-                        }
-                        Button { UIPasteboard.general.string = "\(s.name) - \(s.singer)" } label: {
-                            Label("复制歌名", systemImage: "doc.on.doc")
-                        }
-                        Button {
-                            SharePack.makeLink(for: s) { url in
-                                if let url = url { shareItem = ShareItem(url: url) }
-                            }
-                        } label: {
-                            Label("分享到…", systemImage: "square.and.arrow.up")
-                        }
-                        Button {
-                            SharePack.makeLink(for: s) { url in
-                                guard let url = url else { return }
-                                UIPasteboard.general.string = url.absoluteString
-                            }
-                        } label: {
-                            Label("复制分享链接", systemImage: "link")
-                        }
-                    }
+        VStack(spacing: 0) {
+            Capsule()
+                .fill(Color.white.opacity(0.18))
+                .frame(width: 36, height: 4)
+                .padding(.top, 10)
+
+            HStack(spacing: 12) {
+                KCover(url: song?.cover ?? "", size: 42, radius: 10)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(song?.name ?? "还没在放歌")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(.white)
+                        .lineLimit(1)
+                    Text(song?.singer ?? "—")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.white.opacity(0.5))
+                        .lineLimit(1)
                 }
-                Section("界面") {
-                    Toggle(isOn: $vinyl) {
-                        Label("黑胶唱片", systemImage: "opticaldisc")
+                Spacer(minLength: 0)
+                Button { showMore = false } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.white.opacity(0.7))
+                        .frame(width: 30, height: 30)
+                        .background(Color.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 14)
+
+            if let s = song {
+                let cols = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
+                LazyVGrid(columns: cols, spacing: 14) {
+                    tile("text.line.first.and.arrowtriangle.forward", "下一首") {
+                        player.playNext([s]); showMore = false
                     }
-                    Button {
-                        if let img = makePoster() {
+                    tile("text.badge.plus", "加到队列") {
+                        player.enqueue([s]); showMore = false
+                    }
+                    tile("sparkles", "歌曲相关") {
+                        showMore = false
+                        player.showRelated = true
+                    }
+                    tile("bubble.left.and.bubble.right", "评论") {
+                        showMore = false
+                        player.showComments = true
+                    }
+                    tile("arrow.down.circle", "下载") {
+                        DL.shared.download(s); showMore = false
+                    }
+                    tile("doc.on.doc", "复制歌名") {
+                        UIPasteboard.general.string = "\(s.name) - \(s.singer)"
+                    }
+                    tile("square.and.arrow.up", "分享") {
+                        SharePack.makeLink(for: s) { url in
+                            if let url = url {
+                                showMore = false
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                                    shareItem = ShareItem(url: url)
+                                }
+                            }
+                        }
+                    }
+                    tile("link", "复制链接") {
+                        SharePack.makeLink(for: s) { url in
+                            guard let url = url else { return }
+                            UIPasteboard.general.string = url.absoluteString
+                        }
+                    }
+                    tile("photo.on.rectangle.angled", "歌词海报") {
+                        SharePack.makeLink(for: s) { url in
+                            guard let img = makePoster(shareURL: url) else { return }
                             showMore = false
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                                 posterItem = PosterItem(image: img)
                             }
                         }
-                    } label: {
-                        Label("歌词海报", systemImage: "photo.on.rectangle.angled")
+                    }
+                    tile("opticaldisc", "黑胶", on: vinyl) {
+                        vinyl.toggle()
+                    }
+                    tile("speedometer", "倍速") {
+                        showMore = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showSpeed = true }
+                    }
+                    tile("moon.zzz", "定时") {
+                        showMore = false
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showTimer = true }
                     }
                 }
-                Section("播放设置") {
-                    Button { showMore = false; showSpeed = true } label: {
-                        Label("倍速 · \(speedText(store.playbackSpeed))", systemImage: "speedometer")
-                    }
-                    Button { showMore = false; showTimer = true } label: {
-                        Label("定时关闭", systemImage: "moon.zzz")
-                    }
-                    Button { player.cycleQuality() } label: {
-                        Label("音质 · \(Player.qualityLabel(store.quality))", systemImage: "waveform")
-                    }
-                }
+                .padding(.horizontal, 16)
+                .padding(.top, 18)
             }
-            .navigationTitle("更多")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("关闭") { showMore = false }
+
+            // 播放设置：三颗胶囊
+            HStack(spacing: 8) {
+                pill(Player.qualityLabel(store.quality), "waveform") {
+                    player.cycleQuality()
                 }
+                pill(speedText(store.playbackSpeed), "speedometer") {
+                    showMore = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showSpeed = true }
+                }
+                pill(player.sleepTimerEnd == nil ? "定时" : player.sleepTimerText, "moon.zzz") {
+                    showMore = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showTimer = true }
+                }
+                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 20)
+
+            Spacer(minLength: 0)
         }
-        .presentationDetents([.medium, .large])
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            LinearGradient(colors: [Color(hex: 0x1B1F27), Color(hex: 0x0E1116)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+        )
+        .presentationDetents([.height(430)])
+        .presentationDragIndicator(.hidden)
+    }
+
+    private func tile(_ icon: String, _ label: String, on: Bool = false,
+                      action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 7) {
+                Image(systemName: icon)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundColor(on ? T.accent : Color.white.opacity(0.9))
+                    .frame(width: 54, height: 52)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color.white.opacity(on ? 0.12 : 0.07))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(on ? T.accent.opacity(0.5) : Color.white.opacity(0.07),
+                                          lineWidth: 0.6)
+                    )
+                Text(label)
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.white.opacity(0.62))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func pill(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 11, weight: .medium))
+                Text(title).font(.system(size: 11.5, weight: .medium))
+            }
+            .foregroundColor(.white.opacity(0.78))
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Capsule().fill(Color.white.opacity(0.07)))
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.07), lineWidth: 0.6))
+        }
+        .buttonStyle(.plain)
     }
 
     private var timerSheet: some View {
-        NavigationStack {
-            List {
-                if player.sleepTimerEnd != nil {
-                    Button(role: .destructive) {
-                        player.cancelSleepTimer()
-                        showTimer = false
-                    } label: {
-                        Text("关闭定时（剩余 \(player.sleepTimerText)）")
-                    }
-                }
+        panelShell("定时关闭", subtitle: player.sleepTimerEnd == nil ? "到点自动暂停" : "剩余 \(player.sleepTimerText)") {
+            VStack(spacing: 8) {
                 ForEach([15, 30, 45, 60, 90], id: \.self) { m in
-                    Button("\(m) 分钟后暂停") {
+                    optionRow("\(m) 分钟", icon: "moon.zzz",
+                              on: false) {
                         player.setSleepTimer(minutes: m)
                         showTimer = false
                     }
                 }
-            }
-            .navigationTitle("定时关闭")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("关闭") { showTimer = false }
-                }
-            }
-        }
-        .presentationDetents([.medium])
-    }
-
-    private var speedSheet: some View {
-        NavigationStack {
-            List {
-                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { s in
-                    Button {
-                        player.setSpeed(s)
-                        showSpeed = false
-                    } label: {
-                        HStack {
-                            Text(speedText(s))
-                            Spacer()
-                            if abs(store.playbackSpeed - s) < 0.01 {
-                                Image(systemName: "checkmark").foregroundColor(T.accent)
-                            }
-                        }
+                if player.sleepTimerEnd != nil {
+                    optionRow("取消定时", icon: "xmark.circle", on: false, danger: true) {
+                        player.cancelSleepTimer()
+                        showTimer = false
                     }
                 }
             }
-            .navigationTitle("播放倍速")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("关闭") { showSpeed = false }
+        }
+    }
+
+    private var speedSheet: some View {
+        panelShell("播放倍速", subtitle: "现在 \(speedText(store.playbackSpeed))") {
+            VStack(spacing: 8) {
+                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], id: \.self) { s in
+                    optionRow(speedText(s), icon: "speedometer",
+                              on: abs(store.playbackSpeed - s) < 0.01) {
+                        player.setSpeed(s)
+                        showSpeed = false
+                    }
                 }
             }
         }
-        .presentationDetents([.medium])
+    }
+
+    /// 自绘的小面板外壳：标题 + 副标题 + 关闭，底部圆角深色
+    private func panelShell<Content: View>(_ title: String, subtitle: String,
+                                           @ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 0) {
+            Capsule()
+                .fill(Color.white.opacity(0.18))
+                .frame(width: 36, height: 4)
+                .padding(.top, 10)
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundColor(.white.opacity(0.5))
+                }
+                Spacer(minLength: 0)
+                Button {
+                    showTimer = false
+                    showSpeed = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(.white.opacity(0.7))
+                        .frame(width: 30, height: 30)
+                        .background(Color.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 12)
+            .padding(.bottom, 14)
+
+            content()
+                .padding(.horizontal, 16)
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            LinearGradient(colors: [Color(hex: 0x1B1F27), Color(hex: 0x0E1116)],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+        )
+        .presentationDetents([.height(430)])
+        .presentationDragIndicator(.hidden)
+    }
+
+    private func optionRow(_ title: String, icon: String, on: Bool,
+                           danger: Bool = false,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(danger ? Color(hex: 0xFF6B6B) : Color.white.opacity(0.8))
+                    .frame(width: 26)
+                Text(title)
+                    .font(.system(size: 14))
+                    .foregroundColor(danger ? Color(hex: 0xFF6B6B) : Color.white.opacity(0.92))
+                Spacer(minLength: 0)
+                if on {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(T.accent)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(height: 46)
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(Color.white.opacity(on ? 0.10 : 0.05))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(on ? T.accent.opacity(0.45) : Color.white.opacity(0.06), lineWidth: 0.6)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     // MARK: 小工具
@@ -837,6 +1003,8 @@ struct LyricPosterView: View {
     let name: String
     let singer: String
     let lines: [(String, Bool)]
+    /// 分享页二维码（扫码可试听这首歌）
+    var qr: UIImage? = nil
 
     var body: some View {
         ZStack {
@@ -881,9 +1049,24 @@ struct LyricPosterView: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    Text("青岑音乐")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(.white.opacity(0.45))
+                    HStack(spacing: 8) {
+                        Text("青岑音乐")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundColor(.white.opacity(0.5))
+                        if let qr = qr {
+                            VStack(spacing: 3) {
+                                Image(uiImage: qr)
+                                    .interpolation(.none)
+                                    .resizable()
+                                    .frame(width: 50, height: 50)
+                                    .padding(4)
+                                    .background(Color.white, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                                Text("扫码试听")
+                                    .font(.system(size: 8))
+                                    .foregroundColor(.white.opacity(0.45))
+                            }
+                        }
+                    }
                 }
             }
             .padding(26)
