@@ -621,175 +621,90 @@ struct PlayerPrimuseView: View {
 
     // MARK: 面板
 
-    // MARK: 更多（自绘面板，不用系统 List）
+    // MARK: 更多（自绘面板，经典版与概念版共用 PlayerMorePanel）
 
     private var moreSheet: some View {
-        VStack(spacing: 0) {
-            Capsule()
-                .fill(Color.white.opacity(0.18))
-                .frame(width: 36, height: 4)
-                .padding(.top, 10)
-
-            HStack(spacing: 12) {
-                KCover(url: song?.cover ?? "", size: 42, radius: 10)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(song?.name ?? "还没在放歌")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                    Text(song?.singer ?? "—")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(.white.opacity(0.5))
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 0)
-                Button { showMore = false } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.white.opacity(0.7))
-                        .frame(width: 30, height: 30)
-                        .background(Color.white.opacity(0.08), in: Circle())
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(.horizontal, 18)
-            .padding(.top, 14)
-
-            if let s = song {
-                let cols = Array(repeating: GridItem(.flexible(), spacing: 8), count: 4)
-                LazyVGrid(columns: cols, spacing: 14) {
-                    tile("text.line.first.and.arrowtriangle.forward", "下一首") {
-                        player.playNext([s]); showMore = false
-                    }
-                    tile("text.badge.plus", "加到队列") {
-                        player.enqueue([s]); showMore = false
-                    }
-                    tile("sparkles", "歌曲相关") {
-                        showMore = false
-                        player.showRelated = true
-                    }
-                    tile("bubble.left.and.bubble.right", "评论") {
-                        showMore = false
-                        player.showComments = true
-                    }
-                    tile("arrow.down.circle", "下载") {
-                        DL.shared.download(s); showMore = false
-                    }
-                    tile("doc.on.doc", "复制歌名") {
-                        UIPasteboard.general.string = "\(s.name) - \(s.singer)"
-                    }
-                    tile("square.and.arrow.up", "分享") {
-                        SharePack.makeLink(for: s) { url in
-                            if let url = url {
-                                showMore = false
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                    shareItem = ShareItem(url: url)
-                                }
-                            }
-                        }
-                    }
-                    tile("link", "复制链接") {
-                        SharePack.makeLink(for: s) { url in
-                            guard let url = url else { return }
-                            UIPasteboard.general.string = url.absoluteString
-                        }
-                    }
-                    tile("photo.on.rectangle.angled", "歌词海报") {
-                        SharePack.makeLink(for: s) { url in
-                            guard let img = makePoster(shareURL: url) else { return }
-                            showMore = false
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                posterItem = PosterItem(image: img)
-                            }
-                        }
-                    }
-                    tile("opticaldisc", "黑胶", on: vinyl) {
-                        vinyl.toggle()
-                    }
-                    tile("speedometer", "倍速") {
-                        showMore = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showSpeed = true }
-                    }
-                    tile("moon.zzz", "定时") {
-                        showMore = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showTimer = true }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 18)
-            }
-
-            // 播放设置：三颗胶囊
-            HStack(spacing: 8) {
-                pill(Player.qualityLabel(store.quality), "waveform") {
-                    player.cycleQuality()
-                }
-                pill(speedText(store.playbackSpeed), "speedometer") {
-                    showMore = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showSpeed = true }
-                }
-                pill(player.sleepTimerEnd == nil ? "定时" : player.sleepTimerText, "moon.zzz") {
-                    showMore = false
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showTimer = true }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 20)
-
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(
-            LinearGradient(colors: [Color(hex: 0x1B1F27), Color(hex: 0x0E1116)],
-                           startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea()
-        )
-        .presentationDetents([.height(430)])
-        .presentationDragIndicator(.hidden)
+        PlayerMorePanel(song: song,
+                        actions: moreActions,
+                        pills: morePills,
+                        onClose: { showMore = false })
     }
 
-    private func tile(_ icon: String, _ label: String, on: Bool = false,
-                      action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 7) {
-                Image(systemName: icon)
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundColor(on ? T.accent : Color.white.opacity(0.9))
-                    .frame(width: 54, height: 52)
-                    .background(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(Color.white.opacity(on ? 0.12 : 0.07))
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(on ? T.accent.opacity(0.5) : Color.white.opacity(0.07),
-                                          lineWidth: 0.6)
-                    )
-                Text(label)
-                    .font(.system(size: 10.5))
-                    .foregroundColor(.white.opacity(0.62))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
+    private var moreActions: [MoreAction] {
+        guard let s = song else { return [] }
+        return [
+            MoreAction(icon: "text.line.first.and.arrowtriangle.forward", title: "下一首") {
+                player.playNext([s]); showMore = false
+            },
+            MoreAction(icon: "text.badge.plus", title: "加到队列") {
+                player.enqueue([s]); showMore = false
+            },
+            MoreAction(icon: "sparkles", title: "歌曲相关") {
+                showMore = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { player.showRelated = true }
+            },
+            MoreAction(icon: "bubble.left.and.bubble.right", title: "评论") {
+                showMore = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { player.showComments = true }
+            },
+            MoreAction(icon: "arrow.down.circle", title: "下载") {
+                DL.shared.download(s); showMore = false
+            },
+            MoreAction(icon: "doc.on.doc", title: "复制歌名") {
+                UIPasteboard.general.string = "\(s.name) - \(s.singer)"
+            },
+            MoreAction(icon: "square.and.arrow.up", title: "分享") {
+                SharePack.makeLink(for: s) { url in
+                    guard let url = url else { return }
+                    showMore = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        shareItem = ShareItem(url: url)
+                    }
+                }
+            },
+            MoreAction(icon: "link", title: "复制链接") {
+                SharePack.makeLink(for: s) { url in
+                    guard let url = url else { return }
+                    UIPasteboard.general.string = url.absoluteString
+                }
+            },
+            MoreAction(icon: "photo.on.rectangle.angled", title: "歌词海报") {
+                SharePack.makeLink(for: s) { url in
+                    guard let img = makePoster(shareURL: url) else { return }
+                    showMore = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        posterItem = PosterItem(image: img)
+                    }
+                }
+            },
+            MoreAction(icon: "opticaldisc", title: "黑胶", on: vinyl) {
+                vinyl.toggle()
+            },
+            MoreAction(icon: "speedometer", title: "倍速") {
+                showMore = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showSpeed = true }
+            },
+            MoreAction(icon: "moon.zzz", title: "定时") {
+                showMore = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showTimer = true }
+            },
+        ]
     }
 
-    private func pill(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: icon).font(.system(size: 11, weight: .medium))
-                Text(title).font(.system(size: 11.5, weight: .medium))
-            }
-            .foregroundColor(.white.opacity(0.78))
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .background(Capsule().fill(Color.white.opacity(0.07)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.07), lineWidth: 0.6))
-        }
-        .buttonStyle(.plain)
+    private var morePills: [MorePill] {
+        [
+            MorePill(icon: "waveform", title: Player.qualityLabel(store.quality)) {
+                player.cycleQuality()
+            },
+            MorePill(icon: "speedometer", title: speedText(store.playbackSpeed)) {
+                showMore = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showSpeed = true }
+            },
+            MorePill(icon: "moon.zzz", title: player.sleepTimerEnd == nil ? "定时" : player.sleepTimerText) {
+                showMore = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { showTimer = true }
+            },
+        ]
     }
 
     private var timerSheet: some View {

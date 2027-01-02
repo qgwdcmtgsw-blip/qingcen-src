@@ -399,6 +399,7 @@ struct PlayerBottomBar: View {
     @State private var scrubbing = false
     @State private var draft: Double = 0
     @State private var shareItem: ShareItem?
+    @State private var showMore = false
 
     private var liked: Bool {
         guard let s = player.current else { return false }
@@ -421,6 +422,7 @@ struct PlayerBottomBar: View {
         .sheet(item: $shareItem) { item in
             ShareSheet(items: [item.url])
         }
+        .sheet(isPresented: $showMore) { moreSheet }
     }
 
     // MARK: 一排按钮（进度条上面）
@@ -450,44 +452,106 @@ struct PlayerBottomBar: View {
             }
             iconButton("bubble.left", nil) { player.showComments = true }
 
-            Menu {
-                if let s = player.current {
-                    Button { player.playNext([s]) } label: {
-                        Label("下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward")
-                    }
-                    Button { player.enqueue([s]) } label: {
-                        Label("加到队列", systemImage: "text.badge.plus")
-                    }
-                    Button { UIPasteboard.general.string = "\(s.name) - \(s.singer)" } label: {
-                        Label("复制歌名", systemImage: "doc.on.doc")
-                    }
-                    Button { player.showRelated = true } label: {
-                        Label("歌曲相关", systemImage: "info.circle")
-                    }
-                    Button {
-                        SharePack.makeLink(for: s) { url in
-                            if let url = url { shareItem = ShareItem(url: url) }
-                        }
-                    } label: {
-                        Label("分享到…", systemImage: "square.and.arrow.up")
-                    }
-                    Button {
-                        SharePack.makeLink(for: s) { url in
-                            guard let url = url else { return }
-                            UIPasteboard.general.string = url.absoluteString
-                        }
-                    } label: {
-                        Label("复制分享链接", systemImage: "link")
-                    }
-                }
-            } label: {
+            Button { showMore = true } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 18))
                     .foregroundColor(.white.opacity(0.88))
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
         }
+    }
+
+    // MARK: 更多（自绘面板，与概念版共用 PlayerMorePanel）
+
+    private var moreSheet: some View {
+        PlayerMorePanel(song: player.current,
+                        actions: moreActions,
+                        pills: morePills,
+                        onClose: { showMore = false })
+    }
+
+    private var moreActions: [MoreAction] {
+        guard let s = player.current else { return [] }
+        return [
+            MoreAction(icon: "text.line.first.and.arrowtriangle.forward", title: "下一首") {
+                player.playNext([s]); showMore = false
+            },
+            MoreAction(icon: "text.badge.plus", title: "加到队列") {
+                player.enqueue([s]); showMore = false
+            },
+            MoreAction(icon: "info.circle", title: "歌曲相关") {
+                showMore = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { player.showRelated = true }
+            },
+            MoreAction(icon: "bubble.left", title: "评论") {
+                showMore = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { player.showComments = true }
+            },
+            MoreAction(icon: "arrow.down.circle", title: "下载") {
+                DL.shared.download(s); showMore = false
+            },
+            MoreAction(icon: "doc.on.doc", title: "复制歌名") {
+                UIPasteboard.general.string = "\(s.name) - \(s.singer)"
+            },
+            MoreAction(icon: "square.and.arrow.up", title: "分享") {
+                SharePack.makeLink(for: s) { url in
+                    guard let url = url else { return }
+                    showMore = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        shareItem = ShareItem(url: url)
+                    }
+                }
+            },
+            MoreAction(icon: "link", title: "复制链接") {
+                SharePack.makeLink(for: s) { url in
+                    guard let url = url else { return }
+                    UIPasteboard.general.string = url.absoluteString
+                }
+            },
+            MoreAction(icon: "heart", title: store.isFav(s.hash) ? "取消喜欢" : "喜欢", on: store.isFav(s.hash)) {
+                store.toggleFav(s.hash)
+            },
+            MoreAction(icon: "arrow.uturn.backward", title: "从头播放") {
+                player.seek(to: 0)
+                showMore = false
+            },
+        ]
+    }
+
+    private var morePills: [MorePill] {
+        [
+            MorePill(icon: "waveform", title: Player.qualityLabel(store.quality)) {
+                player.cycleQuality()
+            },
+            MorePill(icon: "speedometer", title: timingSpeedText(store.playbackSpeed)) {
+                cycleSpeed()
+            },
+            MorePill(icon: "moon.zzz", title: player.sleepTimerEnd == nil ? "定时 30 分" : player.sleepTimerText) {
+                showMore = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                    if player.sleepTimerEnd == nil {
+                        player.setSleepTimer(minutes: 30)
+                    } else {
+                        player.cancelSleepTimer()
+                    }
+                }
+            },
+        ]
+    }
+
+    private func timingSpeedText(_ v: Double) -> String {
+        if abs(v - 1) < 0.01 { return "倍速" }
+        let s = String(format: "%.2f", v)
+        return (s.hasSuffix("0") ? String(s.dropLast()) : s) + "×"
+    }
+
+    private func cycleSpeed() {
+        let steps: [Double] = [1.0, 1.25, 1.5, 2.0, 0.75]
+        let cur = store.playbackSpeed
+        let next = steps.first { $0 > cur + 0.001 } ?? steps[0]
+        player.setSpeed(next)
     }
 
     private func iconButton(_ icon: String, _ text: String?,
