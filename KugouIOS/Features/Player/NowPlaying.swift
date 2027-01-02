@@ -150,20 +150,6 @@ struct PlayerView: View {
             }
             .allowsHitTesting(player.showQueue)
 
-            ZStack(alignment: .bottom) {
-                if player.showLyricSettings {
-                    Color.black.opacity(0.35)
-                        .transition(.opacity)
-                        .onTapGesture { player.showLyricSettings = false }
-                }
-                if player.showLyricSettings {
-                    LyricSettingsPanel(light: AppTheme.isLight)
-                        .transition(.move(edge: .bottom))
-                }
-            }
-            .frame(width: w, height: h, alignment: .bottom)
-            .allowsHitTesting(player.showLyricSettings)
-
         }
         .frame(width: w, height: h)
         .ignoresSafeArea()

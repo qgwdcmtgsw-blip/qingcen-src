@@ -49,6 +49,24 @@ struct RootView: View {
     @State private var showSignHint = false
     @Environment(\.colorScheme) private var colorScheme
 
+    /// 分享页跳进来：有 hash 就直接播这首，队列里已有就复用
+    private func openShared(hash: String, url: URL) {
+        if let s = player.queueSongs.first(where: { $0.hash == hash }) {
+            player.play([s], at: 0, from: "分享")
+            player.showFull = true
+            return
+        }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func q(_ k: String) -> String {
+            items.first { $0.name == k }?.value?.trimmingCharacters(in: .whitespaces) ?? ""
+        }
+        let name = q("n").isEmpty ? "分享的歌曲" : q("n")
+        let song = Song(hash: hash, name: name, singer: q("s"), album: "",
+                        duration: 0, cover: q("c"), albumAudioId: "", albumId: "")
+        player.play([song], at: 0, from: "分享")
+        player.showFull = true
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             TabView(selection: $tab) {
@@ -118,6 +136,11 @@ struct RootView: View {
         .animation(.spring(response: 0.42, dampingFraction: 0.88), value: player.showFull)
         // 跟随系统时，系统外观一变就刷新缓存的亮 / 暗，视图里不再直接读界面特征
         .onChange(of: colorScheme) { _ in AppTheme.refresh() }
+        .sheet(isPresented: $player.showLyricSettings) {
+            LyricSettingsPanel()
+                // 播放页整页是深色，sheet 会继承过去；这里按 App 主题自己定
+                .preferredColorScheme(AppTheme.isLight ? .light : .dark)
+        }
         .onChange(of: store.theme) { _ in AppTheme.refresh() }
         // 播放页是深色打底，状态栏要跟着转深色，否则白字压在封面上看不见
         .preferredColorScheme(player.showFull
@@ -142,6 +165,9 @@ struct RootView: View {
         .onOpenURL { url in
             guard url.scheme == "kugemusic" else { return }
             if player.current != nil { player.showFull = true }
+            guard url.host == "song" else { return }
+            let hash = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if !hash.isEmpty { openShared(hash: hash, url: url) }
         }
     }
 }

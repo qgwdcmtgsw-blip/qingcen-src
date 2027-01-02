@@ -877,49 +877,38 @@ final class TimelinePlayButton: UIButton {
 
 struct LyricSettingsPanel: View {
     @ObservedObject var style = LyricStyle.shared
+    @ObservedObject var player = Player.shared
     @State private var fonts: [LyricFontOption] = FontLibrary.shared.options
     @State private var showImporter = false
     @State private var importError = ""
     @State private var showImportError = false
 
-    /// 跟随 App 主题（这页浮在深色播放页上，环境是强制深色，得自己算一次）
-    var light: Bool = AppTheme.isLight
-
-    private var panelBg: Color { light ? Color(hex: 0xFFFFFF) : Color(hex: 0x16191F) }
-    private var txt: Color { light ? Color(hex: 0x121620) : Color(hex: 0xF2F4F8) }
-    private var dim: Color { light ? Color(hex: 0x4B5566) : Color(hex: 0xB4BDCC) }
-    private var sub: Color { light ? Color(hex: 0x8A93A6) : Color(hex: 0x8A93A6) }
-    private var chip: Color { light ? Color(hex: 0xEDF0F4) : chip }
-    private var previewBg: Color { light ? Color(hex: 0xF3F5F9) : previewBg }
-    private var hair: Color { light ? Color(hex: 0xE7EBF1) : hair }
-
     var body: some View {
-        VStack(spacing: 0) {
-            header
+        NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 0) {
-                    preview
-                    fontSection
-                    sliderRow("字号", value: $style.fontSize, range: 18...36)
-                    sliderRow("行距", value: $style.lineSpacing, range: 0...30)
-                    offsetRow
-                    colorRow
-                    alignRow
-                    toggleSection
+                VStack(spacing: 16) {
+                    previewCard
+                    stepperCard
+                    colorCard
+                    alignCard
+                    fontCard
+                    toggleCard
                 }
-                .padding(.bottom, 18)
+                .padding(16)
+                .padding(.bottom, 20)
+            }
+            .background(T.bg.ignoresSafeArea())
+            .navigationTitle("歌词设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { player.showLyricSettings = false }
+                        .font(.system(size: 15, weight: .semibold))
+                }
             }
         }
-        // 固定高度：ScrollView 用 maxHeight 时 SwiftUI 要反复求解理想高度，面板里有滑杆容易卡住
-        .frame(height: UIScreen.main.bounds.height * 0.72)
-        .padding(.bottom, 18)
-        .background(panelBg,
-                    in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .padding(.horizontal, 10)
-        .padding(.bottom, 6)
-        .onAppear {
-            fonts = FontLibrary.shared.reload()
-        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
         .fileImporter(isPresented: $showImporter, allowedContentTypes: fontImportTypes) { result in
             switch result {
             case .success(let url):
@@ -937,139 +926,176 @@ struct LyricSettingsPanel: View {
         }
     }
 
-    private var header: some View {
-        HStack {
-            Text("歌词设置")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(txt)
-            Spacer()
-            Button { Player.shared.showLyricSettings = false } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(txt)
-                    .frame(width: 30, height: 30)
-                    .background(chip, in: Circle())
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, 18)
-        .padding(.top, 16)
-        .padding(.bottom, 10)
-    }
+    // MARK: 预览
 
-    private var preview: some View {
+    private var previewCard: some View {
         VStack(alignment: .leading, spacing: CGFloat(style.lineSpacing) * 0.46) {
             Text("思念的海啸 把我困在孤岛")
                 .font(style.swiftFont(size: CGFloat(style.fontSize), weight: .semibold))
                 .foregroundColor(style.highlight)
             Text("漂流瓶写着 你别走好不好")
                 .font(style.swiftFont(size: CGFloat(style.fontSize) * 0.94))
-                .foregroundColor(dim)
+                .foregroundColor(T.dim)
         }
         .multilineTextAlignment(style.textAlignment)
         .frame(maxWidth: .infinity, alignment: style.frameAlign)
-        .padding(.horizontal, 22)
-        .padding(.vertical, 14)
-        .background(previewBg,
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .padding(.horizontal, 16)
-        .padding(.bottom, 4)
+        .padding(.vertical, 18)
+        .background(T.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(T.line, lineWidth: 0.5)
+        )
     }
 
-    private func sliderRow(_ title: String, value: Binding<Double>,
-                           range: ClosedRange<Double>) -> some View {
+    // MARK: 数值调节
+
+    private var stepperCard: some View {
+        VStack(spacing: 4) {
+            stepRow("字号", "\(Int(style.fontSize))",
+                    minus: { setFontSize(style.fontSize - 1) },
+                    plus: { setFontSize(style.fontSize + 1) })
+            divider
+            stepRow("行距", "\(Int(style.lineSpacing))",
+                    minus: { setLineSpacing(style.lineSpacing - 2) },
+                    plus: { setLineSpacing(style.lineSpacing + 2) })
+            divider
+            stepRow("偏移", String(format: "%+.1fs", style.offset),
+                    minus: { setOffset(style.offset - 0.1) },
+                    plus: { setOffset(style.offset + 0.1) })
+            Text("偏移：歌词整体提前或延后，老歌对不上轴时用它")
+                .font(.system(size: 11))
+                .foregroundColor(T.sub)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 2)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(T.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(T.line, lineWidth: 0.5)
+        )
+    }
+
+    private func setFontSize(_ v: Double) {
+        style.fontSize = min(max(v, 18), 36)
+    }
+
+    private func setLineSpacing(_ v: Double) {
+        style.lineSpacing = min(max(v, 0), 30)
+    }
+
+    private func setOffset(_ v: Double) {
+        style.offset = (min(max(v, -1), 1) * 10).rounded() / 10
+    }
+
+    private func stepRow(_ title: String, _ value: String,
+                         minus: @escaping () -> Void,
+                         plus: @escaping () -> Void) -> some View {
         HStack(spacing: 10) {
             Text(title)
                 .font(.system(size: 13))
-                .foregroundColor(txt)
-                .frame(width: 34, alignment: .leading)
-            Slider(value: value, in: range, step: 1)
-                .tint(T.accent)
-            Text("\(Int(value.wrappedValue))")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(txt)
-                .frame(width: 30, alignment: .trailing)
+                .foregroundColor(T.dim)
+                .frame(width: 42, alignment: .leading)
+            Spacer(minLength: 0)
+            stepButton("minus", action: minus)
+            Text(value)
+                .font(.system(size: 14, weight: .medium).monospacedDigit())
+                .foregroundColor(T.text)
+                .frame(width: 62)
+            stepButton("plus", action: plus)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 2)
+        .padding(.vertical, 6)
     }
 
-    /// 歌词整体对轴微调（老歌 LRC 偏了能手动调）
-    private var offsetRow: some View {
-        HStack(spacing: 10) {
-            Text("偏移")
-                .font(.system(size: 13))
-                .foregroundColor(dim)
-                .frame(width: 34, alignment: .leading)
-            Slider(value: $style.offset, in: -1...1, step: 0.1)
-                .tint(T.accent)
-            Text(String(format: "%+.1fs", style.offset))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(dim)
-                .frame(width: 46, alignment: .trailing)
+    private func stepButton(_ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundColor(T.text)
+                .frame(width: 34, height: 34)
+                .background(T.fill, in: Circle())
+                .contentShape(Circle())
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 2)
+        .buttonStyle(.plain)
     }
 
-    private var colorRow: some View {
+    private var divider: some View {
+        Rectangle()
+            .fill(T.line)
+            .frame(height: 0.5)
+    }
+
+    // MARK: 高亮色
+
+    private var colorCard: some View {
         HStack(spacing: 12) {
             Text("高亮")
                 .font(.system(size: 13))
-                .foregroundColor(txt)
-                .frame(width: 34, alignment: .leading)
+                .foregroundColor(T.dim)
+                .frame(width: 42, alignment: .leading)
             ForEach(LyricStyle.palette.indices, id: \.self) { i in
                 Button { style.colorIndex = i } label: {
                     Circle()
                         .fill(Color(hex: LyricStyle.palette[i].hex))
                         .frame(width: 26, height: 26)
                         .overlay(
-                            Circle().stroke(txt.opacity(style.colorIndex == i ? 0.9 : 0),
-                                            lineWidth: 2)
+                            Circle().strokeBorder(T.text.opacity(style.colorIndex == i ? 0.85 : 0),
+                                                  lineWidth: 2)
                         )
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 18)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 14)
+        .background(T.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(T.line, lineWidth: 0.5)
+        )
     }
 
-    private var alignRow: some View {
+    // MARK: 对齐
+
+    private var alignCard: some View {
         let titles = ["左对齐", "居中", "右对齐"]
         return HStack(spacing: 10) {
-            Text("对齐")
-                .font(.system(size: 13))
-                .foregroundColor(txt)
-                .frame(width: 34, alignment: .leading)
             ForEach(0..<titles.count, id: \.self) { i in
                 Button { style.alignIndex = i } label: {
                     Text(titles[i])
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(style.alignIndex == i
-                                         ? Color(hex: 0x0E1013) : txt)
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundColor(style.alignIndex == i ? Color.white : T.dim)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                        .background(style.alignIndex == i ? T.accent : chip,
+                        .padding(.vertical, 9)
+                        .background(style.alignIndex == i ? T.accent : T.fill,
                                     in: Capsule())
+                        .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 18)
-        .padding(.top, 6)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(T.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(T.line, lineWidth: 0.5)
+        )
     }
 
     // MARK: 字体
 
-    private var fontSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+    private var fontCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("字体")
                     .font(.system(size: 13))
-                    .foregroundColor(txt)
-                Spacer()
+                    .foregroundColor(T.dim)
+                Spacer(minLength: 0)
                 Button { showImporter = true } label: {
                     HStack(spacing: 4) {
                         Image(systemName: "plus.circle.fill")
@@ -1083,7 +1109,6 @@ struct LyricSettingsPanel: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 18)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
@@ -1092,8 +1117,7 @@ struct LyricSettingsPanel: View {
                         Button { style.fontID = f.id } label: {
                             HStack(spacing: 5) {
                                 Text(f.title)
-                                    .font(Font(UIFont(name: f.id, size: 14)
-                                               ?? .systemFont(ofSize: 14)))
+                                    .font(Font(UIFont(name: f.id, size: 14) ?? .systemFont(ofSize: 14)))
                                     .lineLimit(1)
                                 if f.custom {
                                     Text("本地")
@@ -1101,47 +1125,50 @@ struct LyricSettingsPanel: View {
                                         .opacity(0.75)
                                 }
                             }
-                            .foregroundColor(selected
-                                             ? Color(hex: 0x0E1013) : txt)
+                            .foregroundColor(selected ? Color.white : T.dim)
                             .padding(.horizontal, 13)
                             .padding(.vertical, 8)
-                            .background(selected ? T.accent : chip,
-                                        in: Capsule())
-                            .overlay(Capsule().stroke(
-                                chip, lineWidth: 1))
+                            .background(selected ? T.accent : T.fill, in: Capsule())
+                            .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .padding(.horizontal, 18)
+                .padding(.vertical, 1)
             }
 
             if !fonts.contains(where: { $0.id == style.fontID }) {
                 Text("当前字体不可用，已回退系统字体")
                     .font(.system(size: 11))
-                    .foregroundColor(.orange.opacity(0.85))
-                    .padding(.horizontal, 18)
+                    .foregroundColor(.orange.opacity(0.9))
             }
         }
-        .padding(.top, 12)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(T.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(T.line, lineWidth: 0.5)
+        )
     }
 
-    // MARK: 可开关功能
+    // MARK: 开关
 
-    private var toggleSection: some View {
+    private var toggleCard: some View {
         VStack(spacing: 0) {
-            Rectangle()
-                .fill(hair)
-                .frame(height: 1)
-                .padding(.horizontal, 18)
-                .padding(.top, 12)
-                .padding(.bottom, 4)
             toggleRow("间奏提示点", "长间奏处显示三点标记，和歌词保持同一对齐",
                       isOn: $style.showInterludes)
-            toggleRow("拖动显示时间标尺", "拖动歌词时在左侧显示每行时间",
+            divider
+            toggleRow("拖动显示时间标尺", "拖动歌词时在旁边显示每行时间",
                       isOn: $style.showTimeRuler)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(T.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(T.line, lineWidth: 0.5)
+        )
     }
 
     private func toggleRow(_ title: String, _ subtitle: String,
@@ -1150,16 +1177,17 @@ struct LyricSettingsPanel: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(txt)
+                    .foregroundColor(T.text)
                 Text(subtitle)
                     .font(.system(size: 11))
-                    .foregroundColor(sub)
+                    .foregroundColor(T.sub)
             }
         }
         .toggleStyle(SwitchToggleStyle(tint: T.accent))
-        .padding(.horizontal, 18)
-        .padding(.vertical, 9)
+        .padding(.vertical, 8)
     }
+
+    // MARK: 字体导入
 
     private func importFont(_ url: URL) {
         do {
@@ -1179,5 +1207,11 @@ struct LyricSettingsPanel: View {
         }
         return types
     }
+}
 
+/// 全屏歌词设置入口（RootView 里挂 .sheet，播放页不再自己叠浮层）
+struct LyricSettingsSheet: View {
+    var body: some View {
+        LyricSettingsPanel()
+    }
 }

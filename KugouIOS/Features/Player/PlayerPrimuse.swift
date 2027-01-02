@@ -105,16 +105,9 @@ struct PlayerPrimuseView: View {
                     .clipShape(TopRoundedShape(radius: 20))
                     .transition(.move(edge: .bottom))
             }
-            if player.showLyricSettings {
-                Color.black.opacity(0.35)
-                    .transition(.opacity)
-                    .onTapGesture { player.showLyricSettings = false }
-                LyricSettingsPanel(light: AppTheme.isLight)
-                    .transition(.move(edge: .bottom))
-            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .allowsHitTesting(player.showQueue || player.showLyricSettings)
+        .allowsHitTesting(player.showQueue)
         .animation(.spring(response: 0.38, dampingFraction: 0.88), value: player.showQueue)
     }
 
